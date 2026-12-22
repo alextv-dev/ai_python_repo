@@ -482,8 +482,19 @@ class CardsApp:
         sym, bg_name, _ = RANKS[rank]
         fill = RANK_BG.get(bg_name, "#f5f5f5")
 
-        outline = "#e67e22" if highlight else ("#f1c40f" if table else "#333333")
-        width = 3 if (highlight or table) else 2
+        # базовая рамка
+        if table:
+            outline = "#f1c40f"
+            width = 2
+        else:
+            outline = "#333333"
+            width = 2
+
+        # если выделена — поднимаем и рисуем яркую рамку
+        if highlight:
+            x, y = x, y - 8  # подъём карты
+            outline = "#00e676"  # ярко-зелёная рамка
+            width = 4
 
         self.canvas.create_rectangle(x, y, x + w, y + h, fill=fill,
                                      outline=outline, width=width)
@@ -510,11 +521,18 @@ class CardsApp:
                                     font=("TkDefaultFont", 10, "bold"),
                                     anchor="ne")
 
+        # галочка выделения в правом нижнем углу
+        if highlight:
+            self.canvas.create_oval(x + w - 22, y + h - 22, x + w - 4, y + h - 4,
+                                    fill="#00e676", outline="#00695c", width=2)
+            self.canvas.create_text(x + w - 13, y + h - 13, text="✓",
+                                    fill="#ffffff", font=("TkDefaultFont", 11, "bold"))
+
     def draw_back(self, x, y, w, h):
         self.canvas.create_rectangle(x, y, x + w, y + h, fill="#2c3e50",
                                      outline="#1a252f", width=1)
 
-    def card_at(self, x, y, hand, bottom=False):
+    def card_at(self, x, y, hand, bottom=False, pad=12):
         if not hand:
             return None
         w = max(self.canvas.winfo_width(), 800)
@@ -526,11 +544,12 @@ class CardsApp:
         y0 = h - ch - 30
         for k in range(n):
             cx = x0 + k * (cw + 4)
-            if cx <= x <= cx + cw and y0 <= y <= y0 + ch:
+            # расширяем область вверх на pad (выделенная карта поднята на 8)
+            if cx <= x <= cx + cw and (y0 - pad) <= y <= (y0 + ch):
                 return k
         return None
 
-    def table_card_at(self, x, y):
+    def table_card_at(self, x, y, pad=12):
         w = max(self.canvas.winfo_width(), 800)
         h = max(self.canvas.winfo_height(), 520)
         cw, ch = 70, 100
@@ -542,7 +561,7 @@ class CardsApp:
         y0 = h // 2 - ch // 2
         for k in range(n):
             cx = x0 + k * (cw + 8)
-            if cx <= x <= cx + cw and y0 <= y <= y0 + ch:
+            if cx <= x <= cx + cw and (y0 - pad) <= y <= (y0 + ch):
                 return k
         return None
 
