@@ -5,19 +5,19 @@ import math
 
 # Ранги и их описание: (символ-эмодзи для лога, фон, [веса])
 RANKS = {
-    1:  ("coin_silver", "white",  [1, 1, 1, 2]),
-    2:  ("coin_gold",   "white",  [1, 1, 1, 2]),
-    3:  ("leaf1",       "white",  [1, 1, 1, 2]),
-    4:  ("star_silver", "white",  [1, 1, 1, 2]),
-    5:  ("star_gold",   "white",  [1, 1, 1, 2]),
-    6:  ("leaf2",       "white",  [1, 1, 1, 2]),
-    7:  ("heart_black", "silver", [2, 2, 2, 4]),
-    8:  ("heart_white", "gold",   [4, 4, 4, 8]),
-    9:  ("leaf3",       "white",  [1, 1, 1, 2]),
-    10: ("star2",       "white",  [1, 1, 1, 2]),
-    0:  ("snake_blue",  "white",  [1, 1, 1, 2]),
-    -10:("snake_red",   "white",  [1, 1, 1, 2]),
-    15: ("star3",       "white",  [1, 1, 1, 2]),
+    1:  ("🥈", "white",  [1, 1, 1, 2]),   # серебряная медаль
+    2:  ("🥇", "white",  [1, 1, 1, 2]),   # золотая медаль
+    3:  ("🍃", "white",  [1, 1, 1, 2]),   # зелёный листик
+    4:  ("⭐", "white",  [1, 1, 1, 2]),   # серебряная звезда
+    5:  ("🌟", "white",  [1, 1, 1, 2]),   # золотая звезда
+    6:  ("🍃🍃", "white", [1, 1, 1, 2]),  # два листика
+    7:  ("🖤", "silver", [2, 2, 2, 4]),   # серебряный фон, чёрное сердце
+    8:  ("🤍", "gold",   [4, 4, 4, 8]),   # золотой фон, белое сердце
+    9:  ("🍃🍃🍃", "white", [1, 1, 1, 2]),  # три листика
+    10: ("⭐⭐", "white", [1, 1, 1, 2]),   # две звезды
+    0:  ("⭕", "white",  [1, 1, 1, 2]),   # кольцо (синяя змея кольцом)
+    -10:("🐍", "white",  [1, 1, 1, 2]),   # красная змея головой вниз
+    15: ("⭐⭐⭐", "white", [1, 1, 1, 2]), # три звезды
 }
 
 RANK_BG = {
@@ -54,98 +54,6 @@ def is_pair(card1, card2):
     return card1[0] + card2[0] == 15
 
 
-def make_card_icon(kind, size=28, bg="#f5f5f5"):
-    """Пиксельная иконка символа карты."""
-    img = tk.PhotoImage(width=size, height=size)
-    img.put(bg, to=(0, 0, size, size))
-    c = size // 2
-
-    def dot(x, y, color):
-        if 0 <= x < size and 0 <= y < size:
-            img.put(color, (x, y))
-
-    def circle(cx, cy, r, color, filled=True):
-        for y in range(size):
-            for x in range(size):
-                dx, dy = x - cx, y - cy
-                d2 = dx * dx + dy * dy
-                if filled and d2 <= r * r:
-                    dot(x, y, color)
-                elif not filled and r * r < d2 <= (r + 1) * (r + 1):
-                    dot(x, y, color)
-
-    def star(cx, cy, r, color):
-        for a in range(0, 360, 72):
-            ang = math.radians(a - 90)
-            for t in range(r + 1):
-                dot(int(cx + t * math.cos(ang)), int(cy + t * math.sin(ang)), color)
-
-    if kind in ("coin_silver", "coin_gold"):
-        col = "#bdc3c7" if kind == "coin_silver" else "#d4af37"
-        edge = "#7f8c8d" if kind == "coin_silver" else "#9a7d0a"
-        circle(c, c, size // 2 - 2, col)
-        circle(c, c, size // 2 - 1, edge, filled=False)
-        # блик
-        for i in range(3):
-            dot(c - 3 + i, c - 4, "#ffffff")
-
-    elif kind in ("leaf1", "leaf2", "leaf3"):
-        col = "#27ae60"
-        count = {"leaf1": 1, "leaf2": 2, "leaf3": 3}[kind]
-        for k in range(count):
-            ox = c + int((k - (count - 1) / 2) * 7)
-            for y in range(size):
-                for x in range(size):
-                    dx, dy = x - ox, y - c
-                    if abs(dx) + abs(dy) <= 5:
-                        dot(x, y, col)
-            dot(ox, c - 6, "#145a32")
-
-    elif kind in ("star_silver", "star_gold", "star2", "star3"):
-        col = "#bdc3c7" if kind == "star_silver" else "#d4af37"
-        count = {"star_silver": 1, "star_gold": 1, "star2": 2, "star3": 3}[kind]
-        for k in range(count):
-            ox = c + int((k - (count - 1) / 2) * 7)
-            star(ox, c, 5, col)
-
-    elif kind in ("heart_black", "heart_white"):
-        col = "#000000" if kind == "heart_black" else "#ffffff"
-        edge = "#ffffff" if kind == "heart_black" else "#000000"
-        for y in range(size):
-            for x in range(size):
-                dx, dy = x - c, y - c
-                left = (x - (c - 4)) ** 2 + (y - (c - 3)) ** 2 <= 16
-                right = (x - (c + 4)) ** 2 + (y - (c - 3)) ** 2 <= 16
-                bottom = (dy > 0) and (abs(dx) + dy <= 9)
-                if left or right or bottom:
-                    dot(x, y, col)
-        # контур
-        for y in range(size):
-            for x in range(size):
-                left = (x - (c - 4)) ** 2 + (y - (c - 3)) ** 2
-                right = (x - (c + 4)) ** 2 + (y - (c - 3)) ** 2
-                if 16 < left <= 25 or 16 < right <= 25:
-                    dot(x, y, edge)
-
-    elif kind == "snake_blue":
-        col = "#2980b9"
-        r = size // 3
-        for a in range(0, 360, 12):
-            ang = math.radians(a)
-            dot(int(c + r * math.cos(ang)), int(c + r * math.sin(ang)), col)
-        dot(c, c - r, "#1a5276")
-        dot(c + 1, c - r, "#1a5276")
-
-    elif kind == "snake_red":
-        col = "#c0392b"
-        for y in range(c - size // 4, c + size // 3):
-            dot(c, y, col)
-        dot(c - 1, c + size // 3, "#7b241c")
-        dot(c + 1, c + size // 3, "#7b241c")
-
-    return img
-
-
 class CardsApp:
     def __init__(self, root):
         self.root = root
@@ -163,7 +71,6 @@ class CardsApp:
         self.reserve = []
         self.deal_stage = 1
         self._computer_actions = 0
-        self._card_icons = {}
 
         top = tk.Frame(root, padx=8, pady=6)
         top.pack(fill="x")
@@ -564,7 +471,7 @@ class CardsApp:
 
     def draw_card(self, x, y, card, w, h, highlight=False, table=False):
         rank, weight = card
-        kind, bg_name, _ = RANKS[rank]
+        sym, bg_name, _ = RANKS[rank]
         fill = RANK_BG.get(bg_name, "#f5f5f5")
 
         outline = "#e67e22" if highlight else ("#f1c40f" if table else "#333333")
@@ -573,11 +480,9 @@ class CardsApp:
         self.canvas.create_rectangle(x, y, x + w, y + h, fill=fill,
                                      outline=outline, width=width)
 
-        # иконка по центру
-        key = (rank, fill)
-        if key not in self._card_icons:
-            self._card_icons[key] = make_card_icon(kind, 28, fill)
-        self.canvas.create_image(x + w // 2, y + h // 2 + 6, image=self._card_icons[key])
+        # символ по центру
+        self.canvas.create_text(x + w // 2, y + h // 2 + 6, text=sym,
+                                fill="#333333", font=("TkDefaultFont", 20, "bold"))
 
         # ранг в левом верхнем углу на подложке
         self.canvas.create_rectangle(x + 3, y + 3, x + 25, y + 21,
@@ -585,6 +490,7 @@ class CardsApp:
         self.canvas.create_text(x + 14, y + 12, text=str(rank),
                                 fill="#000000", font=("TkDefaultFont", 11, "bold"))
 
+        # вес
         if weight > 1:
             self.canvas.create_text(x + w - 6, y + 6, text=f"x{weight}",
                                     fill="#c0392b",
