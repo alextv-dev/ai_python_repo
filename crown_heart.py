@@ -1,29 +1,37 @@
 import tkinter as tk
 from tkinter import messagebox
 import random
-import math
 
-# Ранги и их описание: (символ-эмодзи для лога, фон, [веса])
 RANKS = {
-    1:  ("🥈", "white",  [1, 1, 1, 2]),   # серебряная медаль
-    2:  ("🥇", "white",  [1, 1, 1, 2]),   # золотая медаль
-    3:  ("🍃", "white",  [1, 1, 1, 2]),   # зелёный листик
-    4:  ("⭐", "white",  [1, 1, 1, 2]),   # серебряная звезда
-    5:  ("🌟", "white",  [1, 1, 1, 2]),   # золотая звезда
-    6:  ("🍃🍃", "white", [1, 1, 1, 2]),  # два листика
-    7:  ("🖤", "silver", [2, 2, 2, 4]),   # серебряный фон, чёрное сердце
-    8:  ("🤍", "gold",   [4, 4, 4, 8]),   # золотой фон, белое сердце
-    9:  ("🍃🍃🍃", "white", [1, 1, 1, 2]),  # три листика
-    10: ("⭐⭐", "white", [1, 1, 1, 2]),   # две звезды
-    0:  ("⭕", "white",  [1, 1, 1, 2]),   # кольцо (синяя змея кольцом)
-    -10:("🐍", "white",  [1, 1, 1, 2]),   # красная змея головой вниз
-    15: ("⭐⭐⭐", "white", [1, 1, 1, 2]), # три звезды
+    0:  ("🐍", "blue",   [1, 1, 1, 2]),
+    1:  ("🥈", "silver", [1, 1, 1, 2]),
+    2:  ("🥇", "gold",   [1, 1, 1, 2]),
+    3:  ("🍃", "green",  [1, 1, 1, 2]),
+    4:  ("⭐", "silver", [1, 1, 1, 2]),
+    5:  ("🌟", "gold",   [1, 1, 1, 2]),
+    6:  ("🍃🍃", "green", [1, 1, 1, 2]),
+    7:  ("🖤", "silver", [2, 2, 2, 4]),
+    8:  ("👑", "gold",   [4, 4, 4, 8]),
+    9:  ("🍃🍃🍃", "green", [1, 1, 1, 2]),
+    10: ("⭐⭐", "gold",  [1, 1, 1, 2]),
+    -10:("🐍", "red",    [1, 1, 1, 2]),
+    15: ("⭐⭐⭐", "gold", [1, 1, 1, 2]),
 }
 
 RANK_BG = {
     "white":  "#f5f5f5",
     "silver": "#bdc3c7",
     "gold":   "#d4af37",
+    "green":  "#a9dfbf",
+    "blue":   "#aed6f1",
+    "red":    "#f5b7b1",
+}
+
+SYMBOL_LAYOUT = {
+    6:  [(-8, -8, "🍃"), (8, 8, "🍃")],
+    9:  [(0, -12, "🍃"), (-10, 8, "🍃"), (10, 8, "🍃")],
+    10: [(-8, -8, "⭐"), (8, 8, "⭐")],
+    15: [(0, -12, "⭐"), (-10, 8, "⭐"), (10, 8, "⭐")],
 }
 
 MAX_WEIGHT = 32
@@ -480,9 +488,15 @@ class CardsApp:
         self.canvas.create_rectangle(x, y, x + w, y + h, fill=fill,
                                      outline=outline, width=width)
 
-        # символ по центру
-        self.canvas.create_text(x + w // 2, y + h // 2 + 6, text=sym,
-                                fill="#333333", font=("TkDefaultFont", 20, "bold"))
+        cx, cy = x + w // 2, y + h // 2 + 6
+        if rank in SYMBOL_LAYOUT:
+            for dx, dy, s in SYMBOL_LAYOUT[rank]:
+                self.canvas.create_text(cx + dx, cy + dy, text=s,
+                                        fill="#333333",
+                                        font=("TkDefaultFont", 16, "bold"))
+        else:
+            self.canvas.create_text(cx, cy, text=sym, fill="#333333",
+                                    font=("TkDefaultFont", 22, "bold"))
 
         # ранг в левом верхнем углу на подложке
         self.canvas.create_rectangle(x + 3, y + 3, x + 25, y + 21,
@@ -490,7 +504,6 @@ class CardsApp:
         self.canvas.create_text(x + 14, y + 12, text=str(rank),
                                 fill="#000000", font=("TkDefaultFont", 11, "bold"))
 
-        # вес
         if weight > 1:
             self.canvas.create_text(x + w - 6, y + 6, text=f"x{weight}",
                                     fill="#c0392b",
