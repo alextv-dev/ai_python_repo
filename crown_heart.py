@@ -2,138 +2,80 @@ import tkinter as tk
 from tkinter import messagebox
 import random
 
-# Виды карт: (код, цвет, символ)
-# color: red / black / gold
-CARD_TYPES = [
-    ("R_M", "red",   "🐭"),   # красная мышь
-    ("B_M", "black", "🐭"),   # чёрная мышь
-    ("R_H", "red",   "🐴"),   # красный конь
-    ("B_H", "black", "🐴"),   # чёрный конь
-    ("R_K", "red",   "👑"),   # красная корона
-    ("B_K", "black", "👑"),   # чёрная корона
-    ("R_C", "red",   "🏰"),   # красный замок
-    ("B_C", "black", "🏰"),   # чёрный замок
-    ("G_K", "gold",  "👑"),   # золотая корона
-    ("G_C", "gold",  "🏰"),   # золотой замок
-]
-
-TYPE_INFO = {t[0]: t for t in CARD_TYPES}
-
-# Роль карты: мышь / конь / корона / замок
-ROLE = {
-    "R_M": "mouse", "B_M": "mouse",
-    "R_H": "horse", "B_H": "horse",
-    "R_K": "crown", "B_K": "crown",
-    "R_C": "castle", "B_C": "castle",
-    "G_K": "crown", "G_C": "castle",
+# Ранги и их описание: (ранг, символ, фон, [веса])
+# фон: "white" / "silver" / "gold"
+RANKS = {
+    1:  ("🪙", "white",  [1, 1, 1, 2]),   # серебряная монета
+    2:  ("🟡", "white",  [1, 1, 1, 2]),   # золотая монета
+    3:  ("🍃", "white",  [1, 1, 1, 2]),   # зелёный листик
+    4:  ("⭐", "white",  [1, 1, 1, 2]),   # серебряная звезда
+    5:  ("🌟", "white",  [1, 1, 1, 2]),   # золотая звезда
+    6:  ("🍃🍃", "white", [1, 1, 1, 2]),  # два зелёных листика
+    7:  ("🖤", "silver", [2, 2, 2, 4]),   # серебряный фон, чёрное сердце
+    8:  ("🤍", "gold",   [4, 4, 4, 8]),   # золотой фон, белое сердце
+    9:  ("🍃🍃🍃", "white", [1, 1, 1, 2]),  # три зелёных листика
+    10: ("⭐⭐", "white", [1, 1, 1, 2]),   # две звезды
+    0:  ("🐍", "white",  [1, 1, 1, 2]),   # синяя змея кольцом
+    -10: ("🐍", "white", [1, 1, 1, 2]),   # красная змея головой вниз
+    15: ("⭐⭐⭐", "white", [1, 1, 1, 2]), # три звезды
 }
 
-# Противоположный цвет для мыши
-OPPOSITE = {
-    "R_M": "B_M", "B_M": "R_M",
-    "R_H": "B_H", "B_H": "R_H",
-    "R_K": "B_K", "B_K": "R_K",
-    "R_C": "B_C", "B_C": "R_C",
+# Цвет символа для отрисовки
+RANK_COLOR = {
+    1: "#bdc3c7",   # серебро
+    2: "#d4af37",   # золото
+    3: "#27ae60",   # зелёный
+    4: "#bdc3c7",
+    5: "#d4af37",
+    6: "#27ae60",
+    7: "#000000",   # чёрное сердце
+    8: "#ffffff",   # белое сердце
+    9: "#27ae60",
+    10: "#d4af37",
+    0: "#2980b9",   # синяя змея
+    -10: "#c0392b", # красная змея
+    15: "#d4af37",
 }
 
-MAX_WEIGHT = 20
-MAX_COMPUTER_ACTIONS = 20   # предохранитель от зацикливания
-
-
-def make_icon(kind, size=20, bg="#f0f0f0", fg="#333333"):
-    img = tk.PhotoImage(width=size, height=size)
-    img.put(bg, to=(0, 0, size, size))
-    c = size // 2
-    if kind == "take":
-        img.put(fg, to=(3, 4, 9, 16))
-        img.put(fg, to=(9, 6, 15, 18))
-        img.put(bg, to=(10, 8, 14, 16))
-    elif kind == "discard":
-        for y in range(3, size - 6):
-            img.put(fg, (c, y))
-        for x in range(c - 4, c + 5):
-            img.put(fg, (x, size - 6))
-        for i in range(4):
-            img.put(fg, (c - i, size - 6 - i))
-            img.put(fg, (c + i, size - 6 - i))
-    elif kind == "merge":
-        img.put(fg, (4, 4))
-        img.put(fg, (size - 5, size - 5))
-        for i in range(5, size - 4):
-            img.put(fg, (i, i))
-    return img
-
-
-def merge_result(code1, code2):
-    """Возвращает код результата слияния или None."""
-    t1, c1, _ = TYPE_INFO[code1]
-    t2, c2, _ = TYPE_INFO[code2]
-    r1, r2 = ROLE[code1], ROLE[code2]
-
-    # золото нельзя сливать с другими цветами
-    if ("gold" in (c1, c2)) and c1 != c2:
-        return None
-
-    # мышь + мышь
-    if r1 == "mouse" and r2 == "mouse":
-        if c1 != c2:
-            return None
-        return ("R_H" if c1 == "red" else "B_H")
-
-    # мышь + не-мышь (не золотая)
-    if r1 == "mouse" and r2 != "mouse" and c2 != "gold":
-        return OPPOSITE.get(code2)
-    if r2 == "mouse" and r1 != "mouse" and c1 != "gold":
-        return OPPOSITE.get(code1)
-
-    # конь + конь
-    if r1 == "horse" and r2 == "horse":
-        if c1 == c2:
-            return "R_K" if c1 == "red" else "B_K"
-        if {c1, c2} == {"red", "black"}:
-            return "G_K"
-        return None
-
-    # корона + корона
-    if r1 == "crown" and r2 == "crown":
-        # две золотые короны — запрещено
-        if c1 == "gold" and c2 == "gold":
-            return None
-        if c1 == c2:
-            return "R_C" if c1 == "red" else "B_C"
-        if {c1, c2} == {"red", "black"}:
-            return "G_C"
-        return None
-
-    return None
+MAX_WEIGHT = 32
 
 
 def make_deck():
     deck = []
-    for code, color, sym in CARD_TYPES:
-        if code == "G_K":
-            copies = [(code, 2) for _ in range(3)] + [(code, 4)]
-        elif code == "G_C":
-            copies = [(code, 4) for _ in range(3)] + [(code, 8)]
-        else:
-            copies = [(code, 1) for _ in range(3)] + [(code, 2)]
-        random.shuffle(copies)
-        deck.extend(copies)
+    for rank, (sym, bg, weights) in RANKS.items():
+        for w in weights:
+            deck.append((rank, w))
     random.shuffle(deck)
     return deck
 
 
-def is_pair(a, b):
-    """Пара: Корона + Замок одного цвета (включая золотые)."""
-    ra, rb = ROLE[a[0]], ROLE[b[0]]
-    if {ra, rb} != {"crown", "castle"}:
-        return False
-    ca, cb = TYPE_INFO[a[0]][1], TYPE_INFO[b[0]][1]
-    return ca == cb
+def merge_result(card1, card2):
+    """Возвращает новый ранг слияния или None."""
+    r1, _ = card1
+    r2, _ = card2
+
+    # -10 + 15 = 5
+    if {r1, r2} == {-10, 15}:
+        return 5
+    # -10 + 10 = 0
+    if {r1, r2} == {-10, 10}:
+        return 0
+
+    # обычные: оба в 0..10, сумма <= 10
+    if 0 <= r1 <= 10 and 0 <= r2 <= 10 and r1 + r2 <= 10:
+        return r1 + r2
+
+    return None
+
+
+def is_pair(card1, card2):
+    """Пара: сумма рангов = 15."""
+    return card1[0] + card2[0] == 15
+
 
 def is_gold_pair_on_table(a, b):
-    """Золотая корона + золотой замок — пара, которую можно взять со стола."""
-    return {a[0], b[0]} == {"G_K", "G_C"}
+    """Совместимость со старым правилом: пара 7+8 на столе (золотая/серебряная)."""
+    return a[0] + b[0] == 15
 
 
 class CardsApp:
@@ -152,7 +94,6 @@ class CardsApp:
         self.last_pair_player = None
         self.reserve = []
         self.deal_stage = 1
-        self._icons = {}
         self._computer_actions = 0
 
         top = tk.Frame(root, padx=8, pady=6)
@@ -240,9 +181,6 @@ class CardsApp:
         self.update_score()
         self.draw()
 
-    def card_weight(self, card):
-        return card[1]
-
     # ---------- Ход ----------
     def begin_turn(self):
         self.selected_hand = None
@@ -274,14 +212,13 @@ class CardsApp:
             tk.Button(self.action_buttons, text="🔗 Объединить",
                       command=self.player_merge).pack(side="left", padx=2)
         if self.selected_hand is not None and len(self.selected_table) == 1:
-            tk.Button(self.action_buttons, text="🤝 Взять",
+            tk.Button(self.action_buttons, text="🤝 Взять пару",
                       command=self.player_take_pair).pack(side="left", padx=2)
-        # новая кнопка: золотая пара со стола
         if len(self.selected_table) == 2:
             i, j = sorted(self.selected_table)
-            if is_gold_pair_on_table(self.table[i], self.table[j]):
-                tk.Button(self.action_buttons, text="🤝 Взять золотую пару",
-                          command=lambda: self.take_gold_pair_from_table(0, i, j)).pack(side="left", padx=2)
+            if is_pair(self.table[i], self.table[j]):
+                tk.Button(self.action_buttons, text="🤝 Взять пару со стола",
+                          command=lambda: self.take_pair_from_table(0, i, j)).pack(side="left", padx=2)
 
     def player_take_pair(self):
         if self.selected_hand is None or len(self.selected_table) != 1:
@@ -292,28 +229,6 @@ class CardsApp:
             self.take_pair(0, self.selected_hand, self.selected_table[0])
         else:
             self.log_msg("Эти карты не образуют пару")
-
-    def take_gold_pair_from_table(self, player, i, j):
-        """Взять золотую пару (G_K + G_C) со стола. Ход остаётся у игрока."""
-        a = self.table[i]
-        b = self.table[j]
-        for idx in sorted([i, j], reverse=True):
-            self.table.pop(idx)
-        w = self.card_weight(a) + self.card_weight(b)
-        self.scores[player] += w
-        self.last_pair_player = player
-        self.log_msg(
-            f"{self.names[player]} берёт золотую пару со стола: "
-            f"{self.card_str(a)} + {self.card_str(b)} (+{w})"
-        )
-        self.selected_hand = None
-        self.selected_table = []
-        self.draw()
-        # ход остаётся у того же игрока
-        if self.turn == 0:
-            self.player_turn_ui()
-        else:
-            self.root.after(300, self.computer_move)
 
     def on_click(self, event):
         if self.phase != "play" or self.turn != 0:
@@ -346,7 +261,7 @@ class CardsApp:
     def take_pair(self, player, hand_idx, table_idx):
         card = self.hands[player].pop(hand_idx)
         target = self.table.pop(table_idx)
-        w = self.card_weight(card) + self.card_weight(target)
+        w = card[1] + target[1]
         self.scores[player] += w
         self.last_pair_player = player
         self.log_msg(
@@ -356,6 +271,27 @@ class CardsApp:
         self.selected_hand = None
         self.selected_table = []
         self.next_turn()
+
+    def take_pair_from_table(self, player, i, j):
+        """Взять пару со стола (сумма рангов = 15), ход остаётся у игрока."""
+        a = self.table[i]
+        b = self.table[j]
+        for idx in sorted([i, j], reverse=True):
+            self.table.pop(idx)
+        w = a[1] + b[1]
+        self.scores[player] += w
+        self.last_pair_player = player
+        self.log_msg(
+            f"{self.names[player]} берёт пару со стола: {self.card_str(a)} + "
+            f"{self.card_str(b)} (+{w})"
+        )
+        self.selected_hand = None
+        self.selected_table = []
+        self.draw()
+        if self.turn == 0:
+            self.player_turn_ui()
+        else:
+            self.root.after(300, self.computer_move)
 
     def discard(self, player, hand_idx):
         card = self.hands[player].pop(hand_idx)
@@ -369,47 +305,46 @@ class CardsApp:
         p = self.turn
         hand = self.hands[p]
 
-        # предохранитель от зацикливания
         self._computer_actions += 1
-        if self._computer_actions > MAX_COMPUTER_ACTIONS:
-            self.log_msg(f"{self.names[p]}: слишком много действий подряд — принудительный сброс")
+        if self._computer_actions > 20:
+            self.log_msg(f"{self.names[p]}: слишком много действий — принудительный сброс")
             if hand:
                 self.discard(p, random.randrange(len(hand)))
             else:
                 self.next_turn()
             return
 
-        # 1) объединение рука + стол (ход перейдёт)
+        # 1) слияние рука + стол (ход перейдёт)
         for i, c in enumerate(hand):
             for j, t in enumerate(self.table):
-                res = merge_result(c[0], t[0])
-                if res:
+                res = merge_result(c, t)
+                if res is not None:
                     self.do_merge(p, i, j, res)
                     return
 
-        # 2) взятие пары
+        # 2) взятие пары рука + стол (ход перейдёт)
         for i, c in enumerate(hand):
             for j, t in enumerate(self.table):
                 if is_pair(c, t):
                     self.take_pair(p, i, j)
                     return
 
-        # 2.5) золотая пара на столе — взять, ход остаётся
+        # 3) взятие пары со стола (ход остаётся)
         for i in range(len(self.table)):
             for j in range(i + 1, len(self.table)):
-                if is_gold_pair_on_table(self.table[i], self.table[j]):
-                    self.take_gold_pair_from_table(p, i, j)
+                if is_pair(self.table[i], self.table[j]):
+                    self.take_pair_from_table(p, i, j)
                     return
 
-        # 3) объединение двух карт на столе (ход остаётся у компьютера)
+        # 4) слияние на столе (ход остаётся)
         for i in range(len(self.table)):
             for j in range(i + 1, len(self.table)):
-                res = merge_result(self.table[i][0], self.table[j][0])
-                if res:
+                res = merge_result(self.table[i], self.table[j])
+                if res is not None:
                     self.do_merge_table(i, j, res)
                     return
 
-        # 4) сброс карты
+        # 5) сброс
         if hand:
             self.discard(p, random.randrange(len(hand)))
         else:
@@ -418,11 +353,11 @@ class CardsApp:
     def can_merge_available(self):
         for i in range(len(self.table)):
             for j in range(i + 1, len(self.table)):
-                if merge_result(self.table[i][0], self.table[j][0]):
+                if merge_result(self.table[i], self.table[j]) is not None:
                     return True
-        for i, t in enumerate(self.table):
+        for t in self.table:
             for c in self.hands[0]:
-                if merge_result(t[0], c[0]):
+                if merge_result(t, c) is not None:
                     return True
         return False
 
@@ -430,52 +365,51 @@ class CardsApp:
         if self.selected_hand is not None and len(self.selected_table) == 1:
             hc = self.hands[0][self.selected_hand]
             tc = self.table[self.selected_table[0]]
-            res = merge_result(hc[0], tc[0])
-            if res:
+            res = merge_result(hc, tc)
+            if res is not None:
                 self.do_merge(0, self.selected_hand, self.selected_table[0], res)
                 return
         if len(self.selected_table) == 2:
             i, j = sorted(self.selected_table)
-            res = merge_result(self.table[i][0], self.table[j][0])
-            if res:
+            res = merge_result(self.table[i], self.table[j])
+            if res is not None:
                 self.do_merge_table(i, j, res)
                 return
         for i in range(len(self.table)):
             for j in range(i + 1, len(self.table)):
-                res = merge_result(self.table[i][0], self.table[j][0])
-                if res:
+                res = merge_result(self.table[i], self.table[j])
+                if res is not None:
                     self.do_merge_table(i, j, res)
                     return
         self.log_msg("Нет доступного объединения")
 
-    def do_merge(self, player, hand_idx, table_idx, result_code):
+    def do_merge(self, player, hand_idx, table_idx, result_rank):
         hc = self.hands[player].pop(hand_idx)
         tc = self.table.pop(table_idx)
         new_w = min(MAX_WEIGHT, hc[1] + tc[1])
-        self.table.append((result_code, new_w))
+        self.table.append((result_rank, new_w))
         self.log_msg(
             f"{self.names[player]} объединяет {self.card_str(hc)} + {self.card_str(tc)} "
-            f"→ {self.card_str((result_code, new_w))}"
+            f"→ {self.card_str((result_rank, new_w))}"
         )
         self.selected_hand = None
         self.selected_table = []
         self.next_turn()
 
-    def do_merge_table(self, i, j, result_code):
+    def do_merge_table(self, i, j, result_rank):
         a = self.table[i]
         b = self.table[j]
         for idx in sorted([i, j], reverse=True):
             self.table.pop(idx)
         new_w = min(MAX_WEIGHT, a[1] + b[1])
-        self.table.append((result_code, new_w))
+        self.table.append((result_rank, new_w))
         self.log_msg(
             f"Объединение на столе: {self.card_str(a)} + {self.card_str(b)} "
-            f"→ {self.card_str((result_code, new_w))}"
+            f"→ {self.card_str((result_rank, new_w))}"
         )
         self.selected_hand = None
         self.selected_table = []
         self.draw()
-        # ход остаётся у того же игрока
         if self.turn == 0:
             self.player_turn_ui()
         else:
@@ -496,7 +430,7 @@ class CardsApp:
         if self.table:
             if self.last_pair_player is not None:
                 p = self.last_pair_player
-                add = sum(self.card_weight(c) for c in self.table)
+                add = sum(c[1] for c in self.table)
                 self.scores[p] += add
                 self.log_msg(
                     f"Остаток стола ({len(self.table)} карт, вес {add}) уходит {self.names[p]}"
@@ -513,15 +447,8 @@ class CardsApp:
 
     # ---------- Отрисовка ----------
     def card_str(self, card):
-        code, weight = card
-        role = ROLE[code]
-        color = TYPE_INFO[code][1]
-        name = {
-            "mouse": "Мышь", "horse": "Конь",
-            "crown": "Корона", "castle": "Замок",
-        }[role]
-        cname = {"red": "Кр", "black": "Ч", "gold": "З"}[color]
-        return f"{cname}{name}" + (f"x{weight}" if weight > 1 else "")
+        rank, weight = card
+        return f"R{rank}" + (f"x{weight}" if weight > 1 else "")
 
     def draw(self):
         self.canvas.delete("all")
@@ -571,15 +498,16 @@ class CardsApp:
                                highlight=(self.selected_hand == k))
 
     def draw_card(self, x, y, card, w, h, highlight=False, table=False):
-        code, weight = card
-        _, color, sym = TYPE_INFO[code]
+        rank, weight = card
+        sym, bg, _ = RANKS[rank]
+        sym_color = RANK_COLOR.get(rank, "#333333")
 
-        if color == "red":
-            fill, sym_color = "#c0392b", "#f1c40f"
-        elif color == "black":
-            fill, sym_color = "#1c1c1c", "#bdc3c7"
+        if bg == "white":
+            fill = "#f5f5f5"
+        elif bg == "silver":
+            fill = "#bdc3c7"
         else:  # gold
-            fill, sym_color = "#d4af37", "#000000"
+            fill = "#d4af37"
 
         outline = "#e67e22" if highlight else ("#f1c40f" if table else "#333333")
         width = 3 if (highlight or table) else 2
@@ -587,11 +515,14 @@ class CardsApp:
         self.canvas.create_rectangle(x, y, x + w, y + h, fill=fill,
                                      outline=outline, width=width)
         self.canvas.create_text(x + w // 2, y + h // 2, text=sym,
-                                fill=sym_color, font=("TkDefaultFont", 26, "bold"))
+                                fill=sym_color, font=("TkDefaultFont", 20, "bold"))
+        # ранг в углу
+        self.canvas.create_text(x + 6, y + 6, text=str(rank),
+                                fill="#333333", font=("TkDefaultFont", 9, "bold"),
+                                anchor="nw")
         if weight > 1:
-            label_color = "#ffffff" if color in ("red", "black") else "#c0392b"
             self.canvas.create_text(x + w - 6, y + 6, text=f"x{weight}",
-                                    fill=label_color,
+                                    fill="#c0392b",
                                     font=("TkDefaultFont", 10, "bold"),
                                     anchor="ne")
 
