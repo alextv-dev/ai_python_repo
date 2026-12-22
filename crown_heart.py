@@ -50,7 +50,7 @@ def merge_result(card1, card2):
     r1, _ = card1
     r2, _ = card2
     s = r1 + r2
-    if 0 <= s <= 8:
+    if 0 <= s <= 10:
         return s
     return None
 
@@ -60,7 +60,7 @@ def merge3_result(card1, card2, card3):
     if ranks.count(-10) != 1:
         return None
     s = sum(ranks)
-    if 0 <= s <= 8:
+    if 0 <= s <= 10:
         return s
     return None
 
