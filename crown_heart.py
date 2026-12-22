@@ -80,6 +80,13 @@ class CardsApp:
         self.deal_stage = 1
         self._computer_actions = 0
 
+        # анимация
+        self._anim_queue = []
+        self._anim_running = False
+        self.anim_delay = 450
+        self.anim_pause = 250
+
+        # --- Верхняя панель ---
         top = tk.Frame(root, padx=8, pady=6)
         top.pack(fill="x")
         self.info = tk.Label(top, text="", font=("TkDefaultFont", 11, "bold"))
@@ -88,6 +95,16 @@ class CardsApp:
         self.score_label.pack(side="right")
         tk.Button(top, text="Новая игра", command=self.new_game).pack(side="right", padx=6)
 
+        # настройки скорости
+        tk.Button(top, text="Применить", command=self.apply_anim_settings).pack(side="right", padx=4)
+        self.pause_var = tk.StringVar(value=str(self.anim_pause))
+        tk.Entry(top, textvariable=self.pause_var, width=5).pack(side="right")
+        tk.Label(top, text="Пауза:").pack(side="right", padx=(8, 2))
+        self.delay_var = tk.StringVar(value=str(self.anim_delay))
+        tk.Entry(top, textvariable=self.delay_var, width=5).pack(side="right")
+        tk.Label(top, text="Шаг:").pack(side="right", padx=(8, 2))
+
+        # --- Панель действий ---
         mid = tk.Frame(root, padx=8, pady=4)
         mid.pack(fill="x")
         self.action_label = tk.Label(mid, text="", fg="#333333")
@@ -95,10 +112,12 @@ class CardsApp:
         self.action_buttons = tk.Frame(mid)
         self.action_buttons.pack(side="left", padx=8)
 
+        # --- Холст ---
         self.canvas = tk.Canvas(root, bg="#1e5c3a", highlightthickness=0)
         self.canvas.pack(fill="both", expand=True, padx=8, pady=(0, 8))
         self.canvas.bind("<Button-1>", self.on_click)
 
+        # --- Лог ---
         self.log = tk.Text(root, height=6, state="disabled", font=("TkDefaultFont", 9))
         self.log.pack(fill="x", padx=8, pady=(0, 8))
 
@@ -128,6 +147,14 @@ class CardsApp:
             return
         self.deal()
 
+    def apply_anim_settings(self):
+        try:
+            self.anim_delay = max(50, int(self.delay_var.get()))
+            self.anim_pause = max(0, int(self.pause_var.get()))
+            self.log_msg(f"Скорость: пауза {self.anim_pause} мс, шаг {self.anim_delay} мс")
+        except ValueError:
+            self.log_msg("Скорость: введите целые числа")
+
     # ---------- Раздача ----------
     def deal(self):
         deck = make_deck()
@@ -142,6 +169,9 @@ class CardsApp:
         self.selected_hand = None
         self.selected_table = []
         self.last_pair_player = None
+        self._anim_queue = []
+        self._anim_running = False
+        self._computer_actions = 0
 
         self.log.config(state="normal")
         self.log.delete("1.0", "end")
@@ -186,7 +216,7 @@ class CardsApp:
         else:
             self.set_actions(f"{self.names[self.turn]} думает…", [])
             self._computer_actions = 0
-            self.root.after(500, self.computer_move)
+            self.root.after(self.anim_pause, self.computer_move)
 
     def player_turn_ui(self):
         for w in self.action_buttons.winfo_children():
@@ -218,6 +248,8 @@ class CardsApp:
 
     def on_click(self, event):
         if self.phase != "play" or self.turn != 0:
+            return
+        if self._anim_running:
             return
         changed = False
         idx = self.card_at(event.x, event.y, self.hands[0], bottom=True)
@@ -276,7 +308,7 @@ class CardsApp:
         if self.turn == 0:
             self.player_turn_ui()
         else:
-            self.root.after(300, self.computer_move)
+            self.root.after(self.anim_pause, self.computer_move)
 
     def discard(self, player, hand_idx):
         card = self.hands[player].pop(hand_idx)
@@ -285,6 +317,26 @@ class CardsApp:
         self.selected_hand = None
         self.selected_table = []
         self.next_turn()
+
+    # ---------- Анимация компьютера ----------
+    def _schedule_steps(self, steps, delay=None):
+        if delay is None:
+            delay = self.anim_delay
+        self._anim_queue = list(steps)
+        self._anim_running = True
+        self.root.after(self.anim_pause, lambda: self._run_next_step(delay))
+
+    def _run_next_step(self, delay):
+        if not self._anim_queue:
+            self._anim_running = False
+            return
+        step = self._anim_queue.pop(0)
+        step()
+        self.draw()
+        if self._anim_queue:
+            self.root.after(delay, lambda: self._run_next_step(delay))
+        else:
+            self._anim_running = False
 
     def computer_move(self):
         p = self.turn
@@ -299,36 +351,139 @@ class CardsApp:
                 self.next_turn()
             return
 
+        # 1) слияние рука + стол
         for i, c in enumerate(hand):
             for j, t in enumerate(self.table):
                 res = merge_result(c, t)
                 if res is not None:
-                    self.do_merge(p, i, j, res)
+                    self._anim_merge_hand(p, i, j, res)
                     return
 
+        # 2) пара рука + стол
         for i, c in enumerate(hand):
             for j, t in enumerate(self.table):
                 if is_pair(c, t):
-                    self.take_pair(p, i, j)
+                    self._anim_take_pair_hand(p, i, j)
                     return
 
+        # 3) пара со стола
         for i in range(len(self.table)):
             for j in range(i + 1, len(self.table)):
                 if is_pair(self.table[i], self.table[j]):
-                    self.take_pair_from_table(p, i, j)
+                    self._anim_take_pair_table(p, i, j)
                     return
 
+        # 4) слияние на столе
         for i in range(len(self.table)):
             for j in range(i + 1, len(self.table)):
                 res = merge_result(self.table[i], self.table[j])
                 if res is not None:
-                    self.do_merge_table(i, j, res)
+                    self._anim_merge_table(p, i, j, res)
                     return
 
+        # 5) сброс
         if hand:
             self.discard(p, random.randrange(len(hand)))
         else:
             self.next_turn()
+
+    def _anim_merge_hand(self, player, hand_idx, table_idx, result_rank):
+        hand_card = self.hands[player].pop(hand_idx)
+        w = min(MAX_WEIGHT, hand_card[1] + self.table[table_idx][1])
+        result_card = (result_rank, w)
+
+        def step_show():
+            self.table.append(hand_card)
+            self.selected_table = [len(self.table) - 1]
+            self.log_msg(f"{self.names[player]} выкладывает {self.card_str(hand_card)}")
+
+        def step_select():
+            self.selected_table = [table_idx, len(self.table) - 1]
+
+        def step_merge():
+            a = self.table[table_idx]
+            b = self.table[-1]
+            for idx in sorted([table_idx, len(self.table) - 1], reverse=True):
+                self.table.pop(idx)
+            self.table.append(result_card)
+            self.selected_table = []
+            self.log_msg(
+                f"{self.names[player]} объединяет {self.card_str(a)} + {self.card_str(b)} "
+                f"→ {self.card_str(result_card)}"
+            )
+            self.next_turn()
+
+        self._schedule_steps([step_show, step_select, step_merge])
+
+    def _anim_take_pair_hand(self, player, hand_idx, table_idx):
+        hand_card = self.hands[player].pop(hand_idx)
+        target_card = self.table[table_idx]
+
+        def step_show():
+            self.table.append(hand_card)
+            self.selected_table = [len(self.table) - 1]
+
+        def step_select():
+            self.selected_table = [table_idx, len(self.table) - 1]
+
+        def step_take():
+            for idx in sorted([table_idx, len(self.table) - 1], reverse=True):
+                self.table.pop(idx)
+            w = hand_card[1] + target_card[1]
+            self.scores[player] += w
+            self.last_pair_player = player
+            self.selected_table = []
+            self.log_msg(
+                f"{self.names[player]} берёт пару: {self.card_str(hand_card)} + "
+                f"{self.card_str(target_card)} (+{w})"
+            )
+            self.next_turn()
+
+        self._schedule_steps([step_show, step_select, step_take])
+
+    def _anim_take_pair_table(self, player, i, j):
+        a = self.table[i]
+        b = self.table[j]
+
+        def step_select():
+            self.selected_table = [i, j]
+
+        def step_take():
+            for idx in sorted([i, j], reverse=True):
+                self.table.pop(idx)
+            w = a[1] + b[1]
+            self.scores[player] += w
+            self.last_pair_player = player
+            self.selected_table = []
+            self.log_msg(
+                f"{self.names[player]} берёт пару со стола: {self.card_str(a)} + "
+                f"{self.card_str(b)} (+{w})"
+            )
+            self.root.after(self.anim_pause, self.computer_move)
+
+        self._schedule_steps([step_select, step_take])
+
+    def _anim_merge_table(self, player, i, j, result_rank):
+        a = self.table[i]
+        b = self.table[j]
+        w = min(MAX_WEIGHT, a[1] + b[1])
+        result_card = (result_rank, w)
+
+        def step_select():
+            self.selected_table = [i, j]
+
+        def step_merge():
+            for idx in sorted([i, j], reverse=True):
+                self.table.pop(idx)
+            self.table.append(result_card)
+            self.selected_table = []
+            self.log_msg(
+                f"Объединение на столе: {self.card_str(a)} + {self.card_str(b)} "
+                f"→ {self.card_str(result_card)}"
+            )
+            self.root.after(self.anim_pause, self.computer_move)
+
+        self._schedule_steps([step_select, step_merge])
 
     def can_merge_available(self):
         for i in range(len(self.table)):
@@ -393,7 +548,7 @@ class CardsApp:
         if self.turn == 0:
             self.player_turn_ui()
         else:
-            self.root.after(300, self.computer_move)
+            self.root.after(self.anim_pause, self.computer_move)
 
     def next_turn(self):
         if all(len(h) == 0 for h in self.hands):
@@ -482,7 +637,6 @@ class CardsApp:
         sym, bg_name, _ = RANKS[rank]
         fill = RANK_BG.get(bg_name, "#f5f5f5")
 
-        # базовая рамка
         if table:
             outline = "#f1c40f"
             width = 2
@@ -490,10 +644,9 @@ class CardsApp:
             outline = "#333333"
             width = 2
 
-        # если выделена — поднимаем и рисуем яркую рамку
         if highlight:
-            x, y = x, y - 8  # подъём карты
-            outline = "#00e676"  # ярко-зелёная рамка
+            x, y = x, y - 8
+            outline = "#00e676"
             width = 4
 
         self.canvas.create_rectangle(x, y, x + w, y + h, fill=fill,
@@ -521,7 +674,6 @@ class CardsApp:
                                     font=("TkDefaultFont", 10, "bold"),
                                     anchor="ne")
 
-        # галочка выделения в правом нижнем углу
         if highlight:
             self.canvas.create_oval(x + w - 22, y + h - 22, x + w - 4, y + h - 4,
                                     fill="#00e676", outline="#00695c", width=2)
@@ -544,7 +696,6 @@ class CardsApp:
         y0 = h - ch - 30
         for k in range(n):
             cx = x0 + k * (cw + 4)
-            # расширяем область вверх на pad (выделенная карта поднята на 8)
             if cx <= x <= cx + cw and (y0 - pad) <= y <= (y0 + ch):
                 return k
         return None
