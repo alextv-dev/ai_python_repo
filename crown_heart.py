@@ -55,6 +55,16 @@ def merge_result(card1, card2):
     return None
 
 
+def merge3_result(card1, card2, card3):
+    ranks = [card1[0], card2[0], card3[0]]
+    if ranks.count(-10) != 1:
+        return None
+    s = sum(ranks)
+    if 0 <= s <= 8:
+        return s
+    return None
+
+
 def is_pair(card1, card2):
     return card1[0] + card2[0] == 15
 
@@ -77,13 +87,11 @@ class CardsApp:
         self.deal_stage = 1
         self._computer_actions = 0
 
-        # анимация
         self._anim_queue = []
         self._anim_running = False
         self.anim_delay = 450
         self.anim_pause = 250
 
-        # --- Верхняя панель ---
         top = tk.Frame(root, padx=8, pady=6)
         top.pack(fill="x")
         self.info = tk.Label(top, text="", font=("TkDefaultFont", 11, "bold"))
@@ -92,7 +100,6 @@ class CardsApp:
         self.score_label.pack(side="right")
         tk.Button(top, text="Новая игра", command=self.new_game).pack(side="right", padx=6)
 
-        # настройки скорости
         tk.Button(top, text="Применить", command=self.apply_anim_settings).pack(side="right", padx=4)
         self.pause_var = tk.StringVar(value=str(self.anim_pause))
         tk.Entry(top, textvariable=self.pause_var, width=5).pack(side="right")
@@ -101,7 +108,6 @@ class CardsApp:
         tk.Entry(top, textvariable=self.delay_var, width=5).pack(side="right")
         tk.Label(top, text="Шаг:").pack(side="right", padx=(8, 2))
 
-        # --- Панель действий ---
         mid = tk.Frame(root, padx=8, pady=4)
         mid.pack(fill="x")
         self.action_label = tk.Label(mid, text="", fg="#333333")
@@ -109,12 +115,10 @@ class CardsApp:
         self.action_buttons = tk.Frame(mid)
         self.action_buttons.pack(side="left", padx=8)
 
-        # --- Холст ---
         self.canvas = tk.Canvas(root, bg="#1e5c3a", highlightthickness=0)
         self.canvas.pack(fill="both", expand=True, padx=8, pady=(0, 8))
         self.canvas.bind("<Button-1>", self.on_click)
 
-        # --- Лог ---
         self.log = tk.Text(root, height=6, state="disabled", font=("TkDefaultFont", 9))
         self.log.pack(fill="x", padx=8, pady=(0, 8))
 
@@ -174,7 +178,6 @@ class CardsApp:
         self.log.delete("1.0", "end")
         self.log.config(state="disabled")
 
-        # Этап 1: по 4 на руки, 4 на стол
         for _ in range(4):
             for p in range(4):
                 self.hands[p].append(self.reserve.pop())
@@ -260,7 +263,8 @@ class CardsApp:
                 changed = True
             else:
                 total = (1 if self.selected_hand is not None else 0) + len(self.selected_table)
-                if len(self.selected_table) < 2 and total < 2:
+                max_total = 3  # допускаем до 3 карт (для тройного слияния)
+                if len(self.selected_table) < 3 and total < max_total:
                     self.selected_table.append(tidx)
                     changed = True
         if changed:
@@ -348,7 +352,25 @@ class CardsApp:
                 self.next_turn()
             return
 
-        # 1) слияние рука + стол
+        # тройные: 2 на столе + 1 в руке
+        for i in range(len(self.table)):
+            for j in range(i + 1, len(self.table)):
+                for hi, c in enumerate(hand):
+                    res = merge3_result(c, self.table[i], self.table[j])
+                    if res is not None:
+                        self._anim_merge3_hand(p, hi, i, j, res)
+                        return
+
+        # тройные: 3 на столе
+        for i in range(len(self.table)):
+            for j in range(i + 1, len(self.table)):
+                for k in range(j + 1, len(self.table)):
+                    res = merge3_result(self.table[i], self.table[j], self.table[k])
+                    if res is not None:
+                        self._anim_merge3_table(p, i, j, k, res)
+                        return
+
+        # двойные: рука + стол
         for i, c in enumerate(hand):
             for j, t in enumerate(self.table):
                 res = merge_result(c, t)
@@ -356,21 +378,7 @@ class CardsApp:
                     self._anim_merge_hand(p, i, j, res)
                     return
 
-        # 2) пара рука + стол
-        for i, c in enumerate(hand):
-            for j, t in enumerate(self.table):
-                if is_pair(c, t):
-                    self._anim_take_pair_hand(p, i, j)
-                    return
-
-        # 3) пара со стола
-        for i in range(len(self.table)):
-            for j in range(i + 1, len(self.table)):
-                if is_pair(self.table[i], self.table[j]):
-                    self._anim_take_pair_table(p, i, j)
-                    return
-
-        # 4) слияние на столе
+        # двойные: стол + стол
         for i in range(len(self.table)):
             for j in range(i + 1, len(self.table)):
                 res = merge_result(self.table[i], self.table[j])
@@ -378,12 +386,27 @@ class CardsApp:
                     self._anim_merge_table(p, i, j, res)
                     return
 
-        # 5) сброс
+        # пары: рука + стол
+        for i, c in enumerate(hand):
+            for j, t in enumerate(self.table):
+                if is_pair(c, t):
+                    self._anim_take_pair_hand(p, i, j)
+                    return
+
+        # пары: стол + стол
+        for i in range(len(self.table)):
+            for j in range(i + 1, len(self.table)):
+                if is_pair(self.table[i], self.table[j]):
+                    self._anim_take_pair_table(p, i, j)
+                    return
+
+        # сброс
         if hand:
             self.discard(p, random.randrange(len(hand)))
         else:
             self.next_turn()
 
+    # --- двойные анимации (как раньше) ---
     def _anim_merge_hand(self, player, hand_idx, table_idx, result_rank):
         hand_card = self.hands[player].pop(hand_idx)
         w = min(MAX_WEIGHT, hand_card[1] + self.table[table_idx][1])
@@ -482,18 +505,98 @@ class CardsApp:
 
         self._schedule_steps([step_select, step_merge])
 
+    # --- тройные анимации ---
+    def _anim_merge3_hand(self, player, hand_idx, i, j, result_rank):
+        hand_card = self.hands[player].pop(hand_idx)
+        a, b = self.table[i], self.table[j]
+        w = min(MAX_WEIGHT, hand_card[1] + a[1] + b[1])
+        result_card = (result_rank, w)
+
+        def step_show():
+            self.table.append(hand_card)
+            self.selected_table = [len(self.table) - 1]
+            self.log_msg(f"{self.names[player]} выкладывает {self.card_str(hand_card)}")
+
+        def step_select():
+            self.selected_table = [i, j, len(self.table) - 1]
+
+        def step_merge():
+            for idx in sorted([i, j, len(self.table) - 1], reverse=True):
+                self.table.pop(idx)
+            self.table.append(result_card)
+            self.selected_table = []
+            self.log_msg(
+                f"{self.names[player]} объединяет тройку: {self.card_str(hand_card)} + "
+                f"{self.card_str(a)} + {self.card_str(b)} → {self.card_str(result_card)}"
+            )
+            self.next_turn()
+
+        self._schedule_steps([step_show, step_select, step_merge])
+
+    def _anim_merge3_table(self, player, i, j, k, result_rank):
+        a, b, c = self.table[i], self.table[j], self.table[k]
+        w = min(MAX_WEIGHT, a[1] + b[1] + c[1])
+        result_card = (result_rank, w)
+
+        def step_select():
+            self.selected_table = [i, j, k]
+
+        def step_merge():
+            for idx in sorted([i, j, k], reverse=True):
+                self.table.pop(idx)
+            self.table.append(result_card)
+            self.selected_table = []
+            self.log_msg(
+                f"Объединение тройки на столе: {self.card_str(a)} + {self.card_str(b)} + "
+                f"{self.card_str(c)} → {self.card_str(result_card)}"
+            )
+            self.root.after(self.anim_pause, self.computer_move)
+
+        self._schedule_steps([step_select, step_merge])
+
+    # ---------- Доступность действий ----------
     def can_merge_available(self):
+        # двойные: стол+стол
         for i in range(len(self.table)):
             for j in range(i + 1, len(self.table)):
                 if merge_result(self.table[i], self.table[j]) is not None:
                     return True
+        # двойные: рука+стол
         for t in self.table:
             for c in self.hands[0]:
                 if merge_result(t, c) is not None:
                     return True
+        # тройные: 2 на столе + 1 в руке
+        for i in range(len(self.table)):
+            for j in range(i + 1, len(self.table)):
+                for c in self.hands[0]:
+                    if merge3_result(self.table[i], self.table[j], c) is not None:
+                        return True
+        # тройные: 3 на столе
+        for i in range(len(self.table)):
+            for j in range(i + 1, len(self.table)):
+                for k in range(j + 1, len(self.table)):
+                    if merge3_result(self.table[i], self.table[j], self.table[k]) is not None:
+                        return True
         return False
 
     def player_merge(self):
+        # тройные: 3 на столе
+        if len(self.selected_table) == 3:
+            i, j, k = sorted(self.selected_table)
+            res = merge3_result(self.table[i], self.table[j], self.table[k])
+            if res is not None:
+                self.do_merge3_table(i, j, k, res)
+                return
+        # тройные: 2 на столе + 1 в руке
+        if self.selected_hand is not None and len(self.selected_table) == 2:
+            hc = self.hands[0][self.selected_hand]
+            i, j = sorted(self.selected_table)
+            res = merge3_result(hc, self.table[i], self.table[j])
+            if res is not None:
+                self.do_merge3_hand(0, self.selected_hand, i, j, res)
+                return
+        # двойные: рука + стол
         if self.selected_hand is not None and len(self.selected_table) == 1:
             hc = self.hands[0][self.selected_hand]
             tc = self.table[self.selected_table[0]]
@@ -501,12 +604,14 @@ class CardsApp:
             if res is not None:
                 self.do_merge(0, self.selected_hand, self.selected_table[0], res)
                 return
+        # двойные: стол + стол
         if len(self.selected_table) == 2:
             i, j = sorted(self.selected_table)
             res = merge_result(self.table[i], self.table[j])
             if res is not None:
                 self.do_merge_table(i, j, res)
                 return
+        # авто-поиск двойных на столе
         for i in range(len(self.table)):
             for j in range(i + 1, len(self.table)):
                 res = merge_result(self.table[i], self.table[j])
@@ -546,6 +651,39 @@ class CardsApp:
             self.player_turn_ui()
         else:
             self.root.after(self.anim_pause, self.computer_move)
+
+    def do_merge3_table(self, i, j, k, result_rank):
+        a, b, c = self.table[i], self.table[j], self.table[k]
+        for idx in sorted([i, j, k], reverse=True):
+            self.table.pop(idx)
+        new_w = min(MAX_WEIGHT, a[1] + b[1] + c[1])
+        self.table.append((result_rank, new_w))
+        self.log_msg(
+            f"Объединение тройки на столе: {self.card_str(a)} + {self.card_str(b)} + "
+            f"{self.card_str(c)} → {self.card_str((result_rank, new_w))}"
+        )
+        self.selected_hand = None
+        self.selected_table = []
+        self.draw()
+        if self.turn == 0:
+            self.player_turn_ui()
+        else:
+            self.root.after(self.anim_pause, self.computer_move)
+
+    def do_merge3_hand(self, player, hand_idx, i, j, result_rank):
+        hc = self.hands[player].pop(hand_idx)
+        a, b = self.table[i], self.table[j]
+        for idx in sorted([i, j], reverse=True):
+            self.table.pop(idx)
+        new_w = min(MAX_WEIGHT, hc[1] + a[1] + b[1])
+        self.table.append((result_rank, new_w))
+        self.log_msg(
+            f"{self.names[player]} объединяет тройку: {self.card_str(hc)} + "
+            f"{self.card_str(a)} + {self.card_str(b)} → {self.card_str((result_rank, new_w))}"
+        )
+        self.selected_hand = None
+        self.selected_table = []
+        self.next_turn()
 
     def next_turn(self):
         if all(len(h) == 0 for h in self.hands):
@@ -659,7 +797,6 @@ class CardsApp:
             self.canvas.create_text(cx, cy, text=sym, fill="#333333",
                                     font=("TkDefaultFont", 22, "bold"))
 
-        # ранг в левом верхнем углу на подложке
         self.canvas.create_rectangle(x + 3, y + 3, x + 25, y + 21,
                                      fill="#ffffff", outline="#333333", width=1)
         self.canvas.create_text(x + 14, y + 12, text=str(rank),
