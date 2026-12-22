@@ -49,12 +49,9 @@ def make_deck():
 def merge_result(card1, card2):
     r1, _ = card1
     r2, _ = card2
-    if {r1, r2} == {-10, 15}:
-        return 5
-    if {r1, r2} == {-10, 10}:
-        return 0
-    if 0 <= r1 <= 10 and 0 <= r2 <= 10 and r1 + r2 <= 10:
-        return r1 + r2
+    s = r1 + r2
+    if 0 <= s <= 8:
+        return s
     return None
 
 
