@@ -13,7 +13,7 @@ ANIMAL_NAMES = {
     "🐷": "Свинья", "🦜": "Попугай", "🐍": "Змея", "🦘": "Кенгуру",
 }
 
-BG_ASPHALT = "#3a3a3a"
+BG_ASPHALT = "#0b1026"   # тёмно-синее небо
 CHIP = "#c8a97e"
 CHIP_LIGHT = "#e8d5b0"
 RING = "#8b6b3d"
@@ -77,6 +77,8 @@ class IntuitionAnimalsApp:
         self.action_label.pack(anchor="w")
         self.action_buttons = tk.Frame(mid)
         self.action_buttons.pack(fill="x", pady=(4, 0))
+        self.confirm_frame = tk.Frame(mid)
+        self.confirm_frame.pack(fill="x", pady=(4, 0))
 
         w = COLS * (SIZE + GAP) + GAP
         h = ROWS * (SIZE + GAP) + GAP
@@ -98,19 +100,23 @@ class IntuitionAnimalsApp:
     def update_score(self):
         self.score_label.config(text=f"Счёт: {self.score}")
 
-    def set_actions(self, label, buttons, columns=0):
+    def set_actions(self, label, buttons, columns=0, emoji=False):
         self.action_label.config(text=label)
         for w in self.action_buttons.winfo_children():
             w.destroy()
+        for w in self.confirm_frame.winfo_children():
+            w.destroy()
+        font = ("TkDefaultFont", 18) if emoji else ("TkDefaultFont", 10)
         if columns and len(buttons) > columns:
             for i, (text, cmd) in enumerate(buttons):
                 r, c = divmod(i, columns)
                 tk.Button(self.action_buttons, text=text, command=cmd,
-                          padx=8, pady=4).grid(row=r, column=c, padx=2, pady=2, sticky="w")
+                          font=font, padx=10, pady=6).grid(
+                    row=r, column=c, padx=3, pady=3, sticky="w")
         else:
             for text, cmd in buttons:
                 tk.Button(self.action_buttons, text=text, command=cmd,
-                          padx=8, pady=4).pack(side="left", padx=2)
+                          font=font, padx=10, pady=6).pack(side="left", padx=2)
 
     # ---------- Игра ----------
     def new_game(self):
@@ -194,14 +200,31 @@ class IntuitionAnimalsApp:
 
     def show_attempt_buttons(self):
         need = 1 if self.attempt == 0 else 3
-        btns = []
-        for a in self.available:
-            mark = "✓ " if a in self.current_list else ""
-            label = f"{mark}{ANIMAL_NAMES[a]} {a}"
-            btns.append((label, lambda animal=a: self.toggle_animal(animal)))
-        btns.append(("Подтвердить", self.confirm_attempt))
-        self.set_actions(f"Попытка {self.attempt + 1}: выберите {need} животных "
-                         f"(выбрано {len(self.current_list)})", btns, columns=4)
+
+        # кнопки животных
+        for w in self.action_buttons.winfo_children():
+            w.destroy()
+        for w in self.confirm_frame.winfo_children():
+            w.destroy()
+
+        for i, a in enumerate(self.available):
+            mark = "✓" if a in self.current_list else ""
+            label = f"{a}{mark}"
+            r, c = divmod(i, 6)
+            tk.Button(self.action_buttons, text=label,
+                      command=lambda animal=a: self.toggle_animal(animal),
+                      font=("TkDefaultFont", 18), padx=10, pady=6).grid(
+                row=r, column=c, padx=3, pady=3, sticky="w")
+
+        # «Готово» на отдельной строке
+        tk.Button(self.confirm_frame, text="Готово ✅",
+                  command=self.confirm_attempt,
+                  font=("TkDefaultFont", 12), padx=12, pady=6).pack(side="left")
+
+        self.action_label.config(
+            text=f"Попытка {self.attempt + 1}: выберите {need} животных "
+                 f"(выбрано {len(self.current_list)})"
+        )
 
     def toggle_animal(self, animal):
         if animal in self.current_list:
@@ -331,6 +354,15 @@ class IntuitionAnimalsApp:
         self.canvas.delete("all")
         w = COLS * (SIZE + GAP) + GAP
         h = ROWS * (SIZE + GAP) + GAP
+
+        # звёздное небо
+        random.seed(42)
+        for _ in range(180):
+            x = random.randint(0, w - 1)
+            y = random.randint(0, h - 1)
+            r = random.choice([1, 1, 1, 2, 2, 3])
+            shade = random.choice(["#ffffff", "#f5f5dc", "#cfe8ff", "#fff4c2"])
+            self.canvas.create_oval(x, y, x + r, y + r, fill=shade, outline="")
 
         random.seed(42)
         for _ in range(1200):
