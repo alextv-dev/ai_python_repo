@@ -25,6 +25,7 @@ GAP = 18
 COLS = 7
 ROWS = 2
 SIDE_W = 260
+LOG_HEIGHT = 120
 
 
 def attempt_plan(closed):
@@ -57,6 +58,15 @@ class IntuitionAnimalsApp:
         self.available = []
         self._first_attempt_animal = None
 
+        self.stats = {
+            "games": 0,
+            "first": 0,
+            "second": 0,
+            "third": 0,
+            "penalty": 0,
+            "miss": 0,
+        }
+
         self._build_ui()
         self.new_game()
 
@@ -68,16 +78,20 @@ class IntuitionAnimalsApp:
         self.info.pack(side="left")
         self.score_label = tk.Label(top, text="", font=("TkDefaultFont", 12, "bold"))
         self.score_label.pack(side="right")
-        tk.Button(top, text="Новая игра", command=self.new_game).pack(side="right", padx=6)
+        tk.Button(top, text="Справка", command=self.show_help).pack(side="right", padx=6)
         tk.Button(top, text="Показать все", command=self.reveal_all).pack(side="right", padx=6)
+        tk.Button(top, text="Новая игра", command=self.new_game).pack(side="right", padx=6)
+
+        self.stats_label = tk.Label(top, text="", font=("TkDefaultFont", 10))
+        self.stats_label.pack(side="right", padx=12)
 
         mid = tk.Frame(self.root, padx=8, pady=4)
         mid.pack(fill="x")
         self.action_label = tk.Label(mid, text="", fg="#333333")
         self.action_label.pack(anchor="w")
 
-        # лог — внизу, до main, чтобы не «съедался» expand-фреймом
-        log_frame = tk.Frame(self.root, height=120)
+        # лог — фиксированная высота, внизу
+        log_frame = tk.Frame(self.root, height=LOG_HEIGHT)
         log_frame.pack(side="bottom", fill="x", padx=8, pady=(0, 8))
         log_frame.pack_propagate(False)
         self.log = tk.Text(log_frame, state="disabled", font=("TkDefaultFont", 9))
@@ -96,7 +110,7 @@ class IntuitionAnimalsApp:
 
         w = COLS * (SIZE + GAP) + GAP
         h = ROWS * (SIZE + GAP) + GAP
-        self.canvas = tk.Canvas(main, width=w, height=max(h, 560),
+        self.canvas = tk.Canvas(main, width=w, height=max(h, 480),
                                 bg=BG_ASPHALT, highlightthickness=0)
         self.canvas.pack(side="left", fill="both", expand=True)
         self.canvas.bind("<Button-1>", self.on_click)
@@ -109,6 +123,13 @@ class IntuitionAnimalsApp:
 
     def update_score(self):
         self.score_label.config(text=f"Счёт: {self.score}")
+
+    def update_stats(self):
+        s = self.stats
+        self.stats_label.config(
+            text=f"Партий: {s['games']} | 1-я: {s['first']} | 2-я: {s['second']} | "
+                 f"3-я: {s['third']} | штраф: {s['penalty']} | промах: {s['miss']}"
+        )
 
     def draw_side_pattern(self):
         self.side_canvas.delete("pattern")
@@ -149,6 +170,7 @@ class IntuitionAnimalsApp:
         self.log_msg("Новая игра. Выберите фишку.")
 
         self.update_score()
+        self.update_stats()
         self.action_label.config(text="Выберите закрытую фишку")
         self.clear_side_panel()
         self.draw()
@@ -267,6 +289,12 @@ class IntuitionAnimalsApp:
             self.score += pts
             self.log_msg(f"Угадал на попытке {self.attempt + 1}! "
                          f"{ANIMAL_NAMES[real]} {real} — +{pts}")
+            if self.attempt == 0:
+                self.stats["first"] += 1
+            elif self.attempt == 1:
+                self.stats["second"] += 1
+            else:
+                self.stats["third"] += 1
             self.opened[self.selected_chip] = True
             self.finish_move()
             return
@@ -285,6 +313,7 @@ class IntuitionAnimalsApp:
             self.do_penalty_open()
         else:
             self.opened[self.selected_chip] = True
+            self.stats["miss"] += 1
             self.log_msg(f"Фишка открыта: {ANIMAL_NAMES[real]} {real}. 0 очков.")
             self.finish_move()
 
@@ -301,6 +330,7 @@ class IntuitionAnimalsApp:
             self.log_msg(f"Открыта выбранная фишка: "
                          f"{ANIMAL_NAMES[self.board[self.selected_chip]]} "
                          f"{self.board[self.selected_chip]}")
+        self.stats["penalty"] += 1
         self.finish_move()
 
     def auto_open_last(self):
@@ -328,6 +358,7 @@ class IntuitionAnimalsApp:
         self._first_attempt_animal = None
         self.phase = "choose_chip"
         self.update_score()
+        self.update_stats()
         self.action_label.config(text="Выберите закрытую фишку")
         self.clear_side_panel()
         self.draw()
@@ -337,6 +368,8 @@ class IntuitionAnimalsApp:
     def check_finish(self):
         if self.closed_count() == 0:
             self.phase = "over"
+            self.stats["games"] += 1
+            self.update_stats()
             self.action_label.config(text="Игра окончена")
             self.clear_side_panel()
             messagebox.showinfo("Игра окончена", f"Итоговый счёт: {self.score}")
@@ -360,11 +393,25 @@ class IntuitionAnimalsApp:
         self.log_msg("Показаны все фишки. Счёт обнулён.")
         self.draw()
 
+    def show_help(self):
+        messagebox.showinfo(
+            "Справка",
+            "Цель — набрать максимум очков, открывая фишки с животными.\n\n"
+            "• Выберите закрытую фишку.\n"
+            "• На 1-й попытке выберите ровно 1 животное, на 2-й и 3-й — ровно 3.\n"
+            "• Угадали с первой попытки — 3 очка, со второй — 2, с третьей — 1.\n"
+            "• Не угадали — штрафное открытие: открываются две фишки "
+            "(животное из 1-й попытки и выбранная).\n"
+            "• Если закрыто 4 или меньше фишек — одна попытка, без штрафного открытия.\n"
+            "• Последняя фишка открывается автоматически.\n\n"
+            "Число попыток и очки за попытку зависят от числа закрытых фишек."
+        )
+
     # ---------- Отрисовка ----------
     def draw(self):
         self.canvas.delete("all")
         w = COLS * (SIZE + GAP) + GAP
-        h = max(ROWS * (SIZE + GAP) + GAP, 560)
+        h = max(ROWS * (SIZE + GAP) + GAP, 480)
 
         random.seed(42)
         for _ in range(180):
@@ -435,5 +482,5 @@ if __name__ == "__main__":
     root = tk.Tk()
     root.title("Intuition Animals")
     app = IntuitionAnimalsApp(root)
-    root.geometry("1200x600")
+    root.geometry("1200x640")
     root.mainloop()
