@@ -77,9 +77,11 @@ class IntuitionAnimalsApp:
         self.action_label.pack(anchor="w")
 
         # лог — внизу, до main, чтобы не «съедался» expand-фреймом
-        self.log = tk.Text(self.root, height=6, state="disabled",
-                           font=("TkDefaultFont", 9))
-        self.log.pack(side="bottom", fill="x", padx=8, pady=(0, 8))
+        log_frame = tk.Frame(self.root, height=120)
+        log_frame.pack(side="bottom", fill="x", padx=8, pady=(0, 8))
+        log_frame.pack_propagate(False)
+        self.log = tk.Text(log_frame, state="disabled", font=("TkDefaultFont", 9))
+        self.log.pack(fill="both", expand=True)
 
         main = tk.Frame(self.root)
         main.pack(fill="both", expand=True, padx=10, pady=10)
@@ -433,5 +435,5 @@ if __name__ == "__main__":
     root = tk.Tk()
     root.title("Intuition Animals")
     app = IntuitionAnimalsApp(root)
-    root.geometry("1200x480")
+    root.geometry("1200x600")
     root.mainloop()
