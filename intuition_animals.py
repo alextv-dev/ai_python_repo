@@ -208,13 +208,16 @@ class IntuitionAnimalsApp:
             w.destroy()
 
         for i, a in enumerate(self.available):
-            mark = "✓" if a in self.current_list else ""
-            label = f"{a}{mark}"
-            r, c = divmod(i, 6)
-            tk.Button(self.action_buttons, text=label,
+            selected = a in self.current_list
+            bg = "#2e7d32" if selected else "#e0e0e0"  # зелёный / серый
+            fg = "#ffffff" if selected else "#000000"
+            relief = "sunken" if selected else "raised"
+            tk.Button(self.action_buttons, text=a,
                       command=lambda animal=a: self.toggle_animal(animal),
-                      font=("TkDefaultFont", 18), padx=10, pady=6).grid(
-                row=r, column=c, padx=3, pady=3, sticky="w")
+                      font=("TkDefaultFont", 18), padx=10, pady=6,
+                      bg=bg, fg=fg, relief=relief,
+                      activebackground=bg).grid(
+                row=i // 6, column=i % 6, padx=3, pady=3, sticky="w")
 
         # «Готово» на отдельной строке
         tk.Button(self.confirm_frame, text="Готово ✅",
@@ -235,6 +238,13 @@ class IntuitionAnimalsApp:
                 self.log_msg(f"На этой попытке можно выбрать ровно {need}")
                 return
             self.current_list.append(animal)
+
+        names = ", ".join(ANIMAL_NAMES[a] for a in self.current_list)
+        if names:
+            self.log_msg(f"Выбрано: {names}")
+        else:
+            self.log_msg("Ничего не выбрано")
+
         self.show_attempt_buttons()
 
     def confirm_attempt(self):
