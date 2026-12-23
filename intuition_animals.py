@@ -209,7 +209,7 @@ class IntuitionAnimalsApp:
 
         for i, a in enumerate(self.available):
             selected = a in self.current_list
-            bg = "#2e7d32" if selected else "#e0e0e0"  # зелёный / серый
+            bg = "#1e5a99" if selected else "#e0e0e0"   # синий / серый
             fg = "#ffffff" if selected else "#000000"
             relief = "sunken" if selected else "raised"
             tk.Button(self.action_buttons, text=a,
