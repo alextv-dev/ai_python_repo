@@ -179,10 +179,24 @@ class IntuitionAnimalsApp:
         return sum(1 for x in self.opened if not x)
 
     def on_click(self, event):
-        if self.phase != "choose_chip":
+        if self.phase not in ("choose_chip", "attempt_0"):
+            return
+        if self.phase == "attempt_0" and self.attempt != 0:
             return
         idx = self.chip_at(event.x, event.y)
         if idx is None or self.opened[idx]:
+            return
+        if self.phase == "attempt_0":
+            if idx == self.selected_chip:
+                return  # клик по той же фишке — ничего не делаем
+            # сброс текущего выбора и выбор новой фишки
+            self.selected_chip = idx
+            self.first_list_was_empty = True
+            self.used_animals = set()
+            self.current_list = []
+            self._first_attempt_animal = None
+            self.start_attempt()
+            self.draw()
             return
         self.choose_chip(idx)
 
