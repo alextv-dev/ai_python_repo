@@ -312,24 +312,44 @@ class IntuitionAnimalsApp:
         if self.penalty_open:
             self.do_penalty_open()
         else:
+            real_name = f"{ANIMAL_NAMES[real]} {real}"
+            messagebox.showinfo(
+                "Результат",
+                f"Не верно!\nВерно: {real_name}."
+            )
             self.opened[self.selected_chip] = True
             self.stats["miss"] += 1
-            self.log_msg(f"Фишка открыта: {ANIMAL_NAMES[real]} {real}. 0 очков.")
+            self.log_msg(f"Фишка открыта: {real_name}. 0 очков.")
             self.finish_move()
 
     def do_penalty_open(self):
         first_animal = self._first_attempt_animal
+        real_animal = self.board[self.selected_chip]
+
+        # собираем имена для сообщения
+        real_name = f"{ANIMAL_NAMES[real_animal]} {real_animal}"
+        extra_name = (f"{ANIMAL_NAMES[first_animal]} {first_animal}"
+                      if first_animal else "—")
+
+        messagebox.showinfo(
+            "Результат",
+            f"Не верно!\nВерно: {real_name}.\nДоп. открыто: {extra_name}"
+        )
+
+        # открываем штрафную фишку (животное из 1-й попытки)
         if first_animal:
             for i in range(14):
                 if self.board[i] == first_animal and not self.opened[i]:
                     self.opened[i] = True
-                    self.log_msg(f"Штрафное открытие: {ANIMAL_NAMES[first_animal]} {first_animal}")
+                    self.log_msg(f"Штрафное открытие: "
+                                 f"{ANIMAL_NAMES[first_animal]} {first_animal}")
                     break
+
+        # открываем изначально выбранную фишку
         if self.selected_chip is not None and not self.opened[self.selected_chip]:
             self.opened[self.selected_chip] = True
-            self.log_msg(f"Открыта выбранная фишка: "
-                         f"{ANIMAL_NAMES[self.board[self.selected_chip]]} "
-                         f"{self.board[self.selected_chip]}")
+            self.log_msg(f"Открыта выбранная фишка: {real_name}")
+
         self.stats["penalty"] += 1
         self.finish_move()
 
