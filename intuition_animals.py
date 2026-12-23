@@ -249,6 +249,20 @@ class IntuitionAnimalsApp:
             self.log_msg(f"Фишка открыта: {ANIMAL_NAMES[real]} {real}. 0 очков.")
             self.finish_move()
 
+    def auto_open_last(self):
+        """Если осталась одна закрытая фишка — открыть её и завершить игру."""
+        if self.closed_count() != 1:
+            return False
+        for i in range(14):
+            if not self.opened[i]:
+                self.opened[i] = True
+                self.log_msg(f"Осталась одна фишка — открывается: "
+                             f"{ANIMAL_NAMES[self.board[i]]} {self.board[i]}")
+                break
+        self.draw()
+        self.check_finish()
+        return True
+
     def do_penalty_open(self):
         # открываются две фишки: с животным из 1-й попытки и изначально выбранная
         first_animal = self.first_attempt_animal()
@@ -285,7 +299,8 @@ class IntuitionAnimalsApp:
         self.update_score()
         self.set_actions("Выберите закрытую фишку", [])
         self.draw()
-        self.check_finish()
+        if not self.auto_open_last():
+            self.check_finish()
 
     def check_finish(self):
         if self.closed_count() == 0:
