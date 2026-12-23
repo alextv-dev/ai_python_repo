@@ -67,6 +67,7 @@ class IntuitionAnimalsApp:
         self.score_label = tk.Label(top, text="", font=("TkDefaultFont", 12, "bold"))
         self.score_label.pack(side="right")
         tk.Button(top, text="Новая игра", command=self.new_game).pack(side="right", padx=6)
+        tk.Button(top, text="Показать все", command=self.reveal_all).pack(side="right", padx=6)
 
         mid = tk.Frame(self.root, padx=8, pady=4)
         mid.pack(fill="x")
@@ -156,6 +157,28 @@ class IntuitionAnimalsApp:
             if cx <= x <= cx + SIZE and cy <= y <= cy + SIZE:
                 return i
         return None
+
+    def reveal_all(self):
+        if self.phase == "over":
+            return
+        if not messagebox.askyesno(
+            "Показать все",
+            "Все достижения будут потеряны. Счёт обнулится, все фишки откроются. "
+            "Продолжить?"
+        ):
+            return
+        self.opened = [True] * 14
+        self.score = 0
+        self.selected_chip = None
+        self.first_list = []
+        self.available_first = []
+        self.remaining_second = []
+        self.penalty_choices = []
+        self.phase = "over"
+        self.update_score()
+        self.set_actions("", [("Новая игра", self.new_game)])
+        self.log_msg("Показаны все фишки. Счёт обнулён.")
+        self.draw()
 
     # ---------- Ход ----------
     def choose_chip(self, idx):
