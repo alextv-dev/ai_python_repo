@@ -26,18 +26,15 @@ COLS = 7
 ROWS = 2
 
 
-def list_bonus(size):
-    if size == 1:
-        return 3
-    if size <= 3:
-        return 2
-    return 1
-
-
-def second_bonus(first_size, closed_count):
-    if first_size == 1 and closed_count >= 7:
-        return 2
-    return 1
+def attempt_plan(closed):
+    """Возвращает (число попыток, [очки за каждую], есть ли штрафное открытие)."""
+    if closed >= 11:
+        return 3, [3, 2, 1], True
+    if closed >= 8:
+        return 2, [2, 1], True
+    if closed >= 5:
+        return 1, [1], True
+    return 1, [1], False
 
 
 class IntuitionAnimalsApp:
@@ -51,10 +48,14 @@ class IntuitionAnimalsApp:
         self.selected_chip = None
         self.phase = "choose_chip"
 
-        self.first_list = []
-        self.available_first = []
-        self.remaining_second = []
-        self.penalty_choices = []
+        self.attempt = 0
+        self.max_attempts = 1
+        self.points = [1]
+        self.penalty_open = False
+        self.used_animals = set()
+        self.current_list = []
+        self.available = []
+        self._first_attempt_animal = None
 
         self._build_ui()
         self.new_game()
@@ -119,10 +120,14 @@ class IntuitionAnimalsApp:
         self.opened = [False] * 14
         self.selected_chip = None
         self.phase = "choose_chip"
-        self.first_list = []
-        self.available_first = []
-        self.remaining_second = []
-        self.penalty_choices = []
+        self.attempt = 0
+        self.max_attempts = 1
+        self.points = [1]
+        self.penalty_open = False
+        self.used_animals = set()
+        self.current_list = []
+        self.available = []
+        self._first_attempt_animal = None
 
         self.log.config(state="normal")
         self.log.delete("1.0", "end")
@@ -136,11 +141,6 @@ class IntuitionAnimalsApp:
     def closed_count(self):
         return sum(1 for x in self.opened if not x)
 
-    def max_first(self):
-        n = self.closed_count()
-        return min(7, max(1, n // 2))
-
-    # ---------- Клик ----------
     def on_click(self, event):
         if self.phase != "choose_chip":
             return
@@ -159,6 +159,140 @@ class IntuitionAnimalsApp:
                 return i
         return None
 
+    # ---------- Ход ----------
+    def choose_chip(self, idx):
+        closed = self.closed_count()
+        if closed == 1:
+            self.opened[idx] = True
+            self.log_msg(f"Осталась одна фишка — открывается: "
+                         f"{ANIMAL_NAMES[self.board[idx]]} {self.board[idx]}")
+            self.selected_chip = None
+            self.phase = "choose_chip"
+            self.draw()
+            self.check_finish()
+            return
+
+        self.selected_chip = idx
+        self.attempt = 0
+        self.max_attempts, self.points, self.penalty_open = attempt_plan(closed)
+        self.used_animals = set()
+        self.current_list = []
+        self.start_attempt()
+        self.draw()
+
+    def start_attempt(self):
+        # какие животные доступны: ещё не открытые, кроме уже выбранных
+        opened_animals = {self.board[i] for i in range(14) if self.opened[i]}
+        self.available = [a for a in ANIMALS
+                          if a not in opened_animals and a not in self.used_animals]
+        self.current_list = []
+        need = 1 if self.attempt == 0 else 3
+        self.phase = f"attempt_{self.attempt}"
+        self.log_msg(f"Попытка {self.attempt + 1}/{self.max_attempts}: "
+                     f"выберите {need} животных.")
+        self.show_attempt_buttons()
+
+    def show_attempt_buttons(self):
+        need = 1 if self.attempt == 0 else 3
+        btns = []
+        for a in self.available:
+            mark = "✓ " if a in self.current_list else ""
+            label = f"{mark}{ANIMAL_NAMES[a]} {a}"
+            btns.append((label, lambda animal=a: self.toggle_animal(animal)))
+        btns.append(("Подтвердить", self.confirm_attempt))
+        self.set_actions(f"Попытка {self.attempt + 1}: выберите {need} животных "
+                         f"(выбрано {len(self.current_list)})", btns, columns=4)
+
+    def toggle_animal(self, animal):
+        if animal in self.current_list:
+            self.current_list.remove(animal)
+        else:
+            need = 1 if self.attempt == 0 else 3
+            if len(self.current_list) >= need:
+                self.log_msg(f"На этой попытке можно выбрать ровно {need}")
+                return
+            self.current_list.append(animal)
+        self.show_attempt_buttons()
+
+    def confirm_attempt(self):
+        need = 1 if self.attempt == 0 else 3
+        if len(self.current_list) != need:
+            messagebox.showwarning("Выбор", f"На этой попытке нужно выбрать ровно {need} животных")
+            return
+        real = self.board[self.selected_chip]
+        if real in self.current_list:
+            pts = self.points[self.attempt]
+            self.score += pts
+            self.log_msg(f"Угадал на попытке {self.attempt + 1}! "
+                         f"{ANIMAL_NAMES[real]} {real} — +{pts}")
+            self.opened[self.selected_chip] = True
+            self.finish_move()
+            return
+
+        # не угадал
+        self.used_animals.update(self.current_list)
+        if self.attempt == 0:
+            self._first_attempt_animal = self.current_list[0] if self.current_list else None
+        self.log_msg(f"Попытка {self.attempt + 1} не удалась.")
+        self.attempt += 1
+
+        if self.attempt < self.max_attempts:
+            self.start_attempt()
+            return
+
+        # попытки кончились
+        if self.penalty_open:
+            self.do_penalty_open()
+        else:
+            # ≤ 4: штрафного открытия нет
+            self.opened[self.selected_chip] = True
+            self.log_msg(f"Фишка открыта: {ANIMAL_NAMES[real]} {real}. 0 очков.")
+            self.finish_move()
+
+    def do_penalty_open(self):
+        # открываются две фишки: с животным из 1-й попытки и изначально выбранная
+        first_animal = self.first_attempt_animal()
+        if first_animal:
+            for i in range(14):
+                if self.board[i] == first_animal and not self.opened[i]:
+                    self.opened[i] = True
+                    self.log_msg(f"Штрафное открытие: {ANIMAL_NAMES[first_animal]} {first_animal}")
+                    break
+        if self.selected_chip is not None and not self.opened[self.selected_chip]:
+            self.opened[self.selected_chip] = True
+            self.log_msg(f"Открыта выбранная фишка: "
+                         f"{ANIMAL_NAMES[self.board[self.selected_chip]]} "
+                         f"{self.board[self.selected_chip]}")
+        self.finish_move()
+
+    def first_attempt_animal(self):
+        # первое животное, выбранное на 1-й попытке
+        # (used_animals хранит все выбранные, но нужно именно из 1-й)
+        # сохраним отдельно
+        return getattr(self, "_first_attempt_animal", None)
+
+    def finish_move(self):
+        self.selected_chip = None
+        self.attempt = 0
+        self.max_attempts = 1
+        self.points = [1]
+        self.penalty_open = False
+        self.used_animals = set()
+        self.current_list = []
+        self.available = []
+        self._first_attempt_animal = None
+        self.phase = "choose_chip"
+        self.update_score()
+        self.set_actions("Выберите закрытую фишку", [])
+        self.draw()
+        self.check_finish()
+
+    def check_finish(self):
+        if self.closed_count() == 0:
+            self.phase = "over"
+            self.set_actions("", [("Новая игра", self.new_game)])
+            messagebox.showinfo("Игра окончена", f"Итоговый счёт: {self.score}")
+
     def reveal_all(self):
         if self.phase == "over":
             return
@@ -171,161 +305,11 @@ class IntuitionAnimalsApp:
         self.opened = [True] * 14
         self.score = 0
         self.selected_chip = None
-        self.first_list = []
-        self.available_first = []
-        self.remaining_second = []
-        self.penalty_choices = []
         self.phase = "over"
         self.update_score()
         self.set_actions("", [("Новая игра", self.new_game)])
         self.log_msg("Показаны все фишки. Счёт обнулён.")
         self.draw()
-
-    # ---------- Ход ----------
-    def choose_chip(self, idx):
-        if self.closed_count() == 1:
-            self.opened[idx] = True
-            self.log_msg(f"Осталась одна фишка — открывается: "
-                         f"{ANIMAL_NAMES[self.board[idx]]} {self.board[idx]}")
-            self.selected_chip = None
-            self.phase = "choose_chip"
-            self.draw()
-            self.check_finish()
-            return
-
-        self.selected_chip = idx
-        opened_animals = {self.board[i] for i in range(14) if self.opened[i]}
-        self.available_first = [a for a in ANIMALS if a not in opened_animals]
-        self.first_list = []
-        self.phase = "first_list"
-        self.log_msg(f"Выбрана фишка. Выберите до {self.max_first()} животных.")
-        self.show_first_buttons()
-        self.draw()
-
-    def show_first_buttons(self):
-        btns = []
-        for a in self.available_first:
-            mark = "✓ " if a in self.first_list else ""
-            label = f"{mark}{ANIMAL_NAMES[a]} {a}"
-            btns.append((label, lambda animal=a: self.toggle_first(animal)))
-        btns.append(("Подтвердить", self.confirm_first))
-        bonus = list_bonus(len(self.first_list)) if self.first_list else 0
-        extra = f"  (при удаче +{bonus})" if self.first_list else ""
-        self.set_actions(f"Выберите до {self.max_first()} животных:{extra}",
-                         btns, columns=4)
-
-    def toggle_first(self, animal):
-        if self.phase != "first_list":
-            return
-        if animal in self.first_list:
-            self.first_list.remove(animal)
-        else:
-            if len(self.first_list) >= self.max_first():
-                self.log_msg("Достигнут лимит выбора")
-                return
-            self.first_list.append(animal)
-        if self.first_list:
-            self.log_msg("Выбрано: " + ", ".join(ANIMAL_NAMES[a] for a in self.first_list))
-        else:
-            self.log_msg("Ничего не выбрано")
-        self.show_first_buttons()
-
-    def confirm_first(self):
-        if self.phase != "first_list":
-            return
-        if not self.first_list:
-            self.log_msg("Нужно выбрать хотя бы одно животное")
-            return
-        real = self.board[self.selected_chip]
-        if real in self.first_list:
-            b = list_bonus(len(self.first_list))
-            self.score += b
-            self.log_msg(f"Угадал! {ANIMAL_NAMES[real]} {real} — +{b} "
-                         f"(список {len(self.first_list)})")
-            self.opened[self.selected_chip] = True
-            self.finish_move()
-        else:
-            if self.closed_count() <= 3:
-                self.log_msg("Не угадал. Закрытых фишек мало — вторая попытка не даётся, "
-                             "фишка открывается.")
-                self.opened[self.selected_chip] = True
-                self.finish_move()
-                return
-            self.log_msg("Не угадал. Вторая попытка.")
-            self.phase = "second_list"
-            self.remaining_second = [a for a in self.available_first
-                                     if a not in self.first_list]
-            self.show_second_buttons()
-
-    def show_second_buttons(self):
-        if not self.remaining_second:
-            self.log_msg("Вторая попытка невозможна — фишка открывается")
-            self.opened[self.selected_chip] = True
-            self.finish_move()
-            return
-        btns = [(f"{ANIMAL_NAMES[a]} {a}", lambda animal=a: self.choose_second(animal))
-                for a in self.remaining_second]
-        self.set_actions("Вторая попытка — выберите 1 животное:", btns, columns=4)
-
-    def choose_second(self, animal):
-        if self.phase != "second_list":
-            return
-        real = self.board[self.selected_chip]
-        if animal == real:
-            b = second_bonus(len(self.first_list), self.closed_count())
-            self.score += b
-            self.log_msg(f"Вторая попытка удалась! {ANIMAL_NAMES[real]} {real} — +{b}")
-            self.opened[self.selected_chip] = True
-            self.finish_move()
-        else:
-            self.log_msg(f"Вторая попытка не удалась (было {ANIMAL_NAMES[real]} {real}). "
-                         f"Выберите 1 из своих версий — фишка откроется.")
-            self.penalty_choices = list(self.first_list) + [animal]
-            self.phase = "penalty_choice"
-            self.show_penalty_buttons()
-
-    def show_penalty_buttons(self):
-        if not self.penalty_choices:
-            self.opened[self.selected_chip] = True
-            self.finish_move()
-            return
-        btns = [(f"{ANIMAL_NAMES[a]} {a}", lambda animal=a: self.choose_penalty(animal))
-                for a in self.penalty_choices]
-        self.set_actions("Выберите 1 из своих версий — откроется фишка:",
-                         btns, columns=4)
-
-    def choose_penalty(self, animal):
-        if self.phase != "penalty_choice":
-            return
-        for i in range(14):
-            if self.board[i] == animal and not self.opened[i]:
-                self.opened[i] = True
-                self.log_msg(f"Открыта фишка: {ANIMAL_NAMES[animal]} {animal}")
-                break
-        if self.selected_chip is not None and not self.opened[self.selected_chip]:
-            self.opened[self.selected_chip] = True
-            self.log_msg(f"Открыта выбранная фишка: "
-                         f"{ANIMAL_NAMES[self.board[self.selected_chip]]} "
-                         f"{self.board[self.selected_chip]}")
-        self.finish_move()
-
-    def finish_move(self):
-        self.selected_chip = None
-        self.first_list = []
-        self.available_first = []
-        self.remaining_second = []
-        self.penalty_choices = []
-        self.phase = "choose_chip"
-        self.update_score()
-        self.set_actions("Выберите закрытую фишку", [])
-        self.draw()
-        self.check_finish()
-
-    def check_finish(self):
-        if self.closed_count() == 0:
-            self.phase = "over"
-            self.set_actions("", [("Новая игра", self.new_game)])
-            messagebox.showinfo("Игра окончена", f"Итоговый счёт: {self.score}")
 
     # ---------- Отрисовка ----------
     def draw(self):
