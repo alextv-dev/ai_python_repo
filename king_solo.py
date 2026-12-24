@@ -1,0 +1,770 @@
+import tkinter as tk
+from tkinter import messagebox
+import random
+import json
+from PIL import Image, ImageTk
+import os
+
+SUIT_FILE = {"♠": "S", "♥": "H", "♦": "D", "♣": "C"}
+
+SUITS = ["♠", "♥", "♦", "♣"]
+RED = {"♥", "♦"}
+RANKS = ["7", "8", "9", "10", "J", "Q", "K", "A"]
+RANK_VALUE = {r: i for i, r in enumerate(RANKS)}
+
+SYMBOLS = {"J": "⚔", "Q": "👩", "K": "👑", "A": "1"}
+SUIT_ORDER = {"♠": 0, "♥": 1, "♦": 2, "♣": 3}
+
+
+def sort_hand(hand):
+    """Сортировка: по масти (♠♥♦♣), внутри — по старшинству (7…А)."""
+    return sorted(hand, key=lambda c: (SUIT_ORDER[c[1]], RANK_VALUE[c[0]]))
+
+# Контракты: (код, название, тип)
+CONTRACTS = [
+    ("no_tricks", "Не брать взяток"),
+    ("no_hearts", "Не брать червей"),
+    ("no_jacks", "Не брать вальтов"),
+    ("no_queens", "Не брать дам"),
+    ("no_king", "Не брать Кинга (К♥)"),
+    ("no_last2", "Не брать 2 последние взятки"),
+    ("take1", "Брать взятки ×1"),
+    ("take2", "Брать взятки ×2"),
+    ("take3", "Брать взятки ×3"),
+]
+CONTRACT_NAME = {c[0]: c[1] for c in CONTRACTS}
+TAKE_MULT = {"take1": 1, "take2": 2, "take3": 3}
+
+
+def make_deck():
+    deck = [(r, s) for s in SUITS for r in RANKS]
+    random.shuffle(deck)
+    return deck
+
+
+def card_text(rank, suit):
+    sym = SYMBOLS.get(rank, rank)
+    return f"{sym}{suit}"
+
+
+def card_str(card):
+    return card_text(*card)
+
+
+class KingApp:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Кинг — модифицированный")
+
+        self.names = ["Вы", "Нанди", "Нарада"]
+        self.scores = [0, 0, 0]
+        self.played = [set(), set(), set()]  # сыгранные контракты каждым
+        self.dealer = random.randrange(3)
+        self.total_deals = 0
+        self.max_deals = 27
+
+        self.hands = [[], [], []]
+        self.kitty = []
+        self.contract = None
+        self.trump = None
+        self.chooser = None
+        self.declarer = None
+        self.table = []          # карты текущей взятки: [(player, card), ...]
+        self.leader = None       # кто ходит первым в текущей взятке
+        self.turn = None
+        self.trick_no = 0
+        self.tricks = []         # список взяток: (winner, [cards])
+        self.phase = "idle"      # idle / choose / discard / play / over
+
+        self.selected_card = None
+        self.hover_index = None
+        self._card_images = {}
+        self._back_image = None
+
+        # --- Верхняя панель ---
+        top = tk.Frame(root, padx=8, pady=6)
+        top.pack(fill="x")
+        self.info = tk.Label(top, text="", font=("TkDefaultFont", 11, "bold"))
+        self.info.pack(side="left")
+        self.score_label = tk.Label(top, text="", font=("TkDefaultFont", 11))
+        self.score_label.pack(side="right")
+        tk.Button(top, text="Сохранить", command=self.save_game).pack(side="right", padx=2)
+        tk.Button(top, text="Загрузить", command=self.load_game).pack(side="right", padx=2)
+
+        # --- Средняя панель (кнопки/выбор контракта) ---
+        mid = tk.Frame(root, padx=8, pady=4)
+        mid.pack(fill="x")
+        self.action_label = tk.Label(mid, text="", fg="#333333")
+        self.action_label.pack(side="left")
+        self.action_buttons = tk.Frame(mid)
+        self.action_buttons.pack(side="left", padx=8)
+
+        # --- Холст ---
+        self.canvas = tk.Canvas(root, bg="#1e5c3a", highlightthickness=0)
+        self.canvas.pack(fill="both", expand=True, padx=8, pady=(0, 8))
+        self.canvas.bind("<Button-1>", self.on_click)
+        self.canvas.bind("<Motion>", self.on_motion)
+        self.canvas.bind("<Leave>", lambda e: self.set_hover_none())
+
+        # --- Лог ---
+        self.log = tk.Text(root, height=6, state="disabled", font=("TkDefaultFont", 9))
+        self.log.pack(fill="x", padx=8, pady=(0, 8))
+
+        self.new_deal()
+
+    # ---------- Утилиты ----------
+    def set_hover_none(self):
+        if getattr(self, "hover_index", None) is not None:
+            self.hover_index = None
+            self.draw()
+
+    def log_msg(self, text):
+        self.log.config(state="normal")
+        self.log.insert("end", text + "\n")
+        self.log.see("end")
+        self.log.config(state="disabled")
+
+    def set_actions(self, label, buttons):
+        self.action_label.config(text=label)
+        for w in self.action_buttons.winfo_children():
+            w.destroy()
+
+        if len(buttons) > 6:
+            half = (len(buttons) + 1) // 2
+            row1, row2 = buttons[:half], buttons[half:]
+            f1 = tk.Frame(self.action_buttons)
+            f1.pack(anchor="w")
+            for text, cmd in row1:
+                tk.Button(f1, text=text, command=cmd).pack(side="left", padx=2, pady=1)
+            f2 = tk.Frame(self.action_buttons)
+            f2.pack(anchor="w")
+            for text, cmd in row2:
+                tk.Button(f2, text=text, command=cmd).pack(side="left", padx=2, pady=1)
+        else:
+            for text, cmd in buttons:
+                tk.Button(self.action_buttons, text=text, command=cmd).pack(side="left", padx=2)
+
+    def update_score(self):
+        self.score_label.config(
+            text="   |   ".join(f"{self.names[i]}: {self.scores[i]}" for i in range(3))
+        )
+
+    def forbidden_discard(self, card, contract):
+        """True, если карту нельзя сносить по контракту."""
+        r, s = card
+        if contract == "no_hearts":
+            return s == "♥"
+        if contract == "no_queens":
+            return r == "Q"
+        if contract == "no_jacks":
+            return r == "J"
+        if contract == "no_king":
+            return (r, s) == ("K", "♥")
+        # no_tricks, no_last2, take* — сносить можно любые
+        return False
+
+    # ---------- Новая сдача ----------
+    def new_deal(self):
+        if self.total_deals >= self.max_deals:
+            self.finish_game()
+            return
+
+        deck = make_deck()
+        self.hands = [deck[0:10], deck[10:20], deck[20:30]]
+        self.hands[0] = sort_hand(self.hands[0])
+        self.kitty = deck[30:32]
+        self.table = []
+        self.tricks = []
+        self.trick_no = 0
+        self.selected_card = None
+        self.contract = None
+
+        self.chooser = (self.dealer + 1) % 3
+        self.declarer = self.chooser  # выбравший контракт забирает прикуп
+
+        self.info.config(
+            text=f"Сдача {self.total_deals + 1}/27   |   Сдаёт: {self.names[self.dealer]}   |   "
+                 f"Контракт выбирает: {self.names[self.chooser]}"
+        )
+        self.update_score()
+        self.draw()
+        self.begin_choose()
+
+    # ---------- Выбор контракта ----------
+    def begin_choose(self):
+        self.phase = "choose"
+        chooser = self.chooser
+        avail = [c for c in CONTRACTS if c[0] not in self.played[chooser]]
+
+        if chooser == 0:
+            btns = [(c[1], lambda code=c[0]: self.choose_contract(code)) for c in avail]
+            self.set_actions("Выберите контракт:", btns)
+        else:
+            code = random.choice(avail)[0]
+            self.set_actions(f"{self.names[chooser]} выбирает контракт…", [])
+            self.root.after(400, lambda: self.choose_contract(code))
+
+    def choose_contract(self, code):
+        self.contract = code
+        self.log_msg(f"Контракт: {CONTRACT_NAME[code]} (выбрал {self.names[self.chooser]})")
+        self.set_actions("", [])
+
+        if code in TAKE_MULT:
+            self.begin_choose_trump()
+            return
+
+        self.trump = None
+        self.after_contract_chosen()
+
+    def begin_choose_trump(self):
+        chooser = self.chooser
+        if chooser == 0:
+            btns = [(s, lambda suit=s: self.choose_trump(suit)) for s in SUITS]
+            self.set_actions("Выберите козырь:", btns)
+        else:
+            # компьютер: масть, которой у него больше всего
+            hand = self.hands[chooser]
+            counts = {s: sum(1 for c in hand if c[1] == s) for s in SUITS}
+            suit = max(SUITS, key=lambda s: counts[s])
+            self.set_actions(f"{self.names[chooser]} назначает козырь…", [])
+            self.root.after(400, lambda: self.choose_trump(suit))
+
+    def choose_trump(self, suit):
+        self.trump = suit
+        self.log_msg(f"Козырь: {suit} (назначил {self.names[self.chooser]})")
+        self.set_actions("", [])
+        self.after_contract_chosen()
+
+    def after_contract_chosen(self):
+        # прикуп забирает выбравший
+        self.hands[self.declarer].extend(self.kitty)
+        self.kitty = []
+        self.hands[0] = sort_hand(self.hands[0])
+        self.draw()
+        self.begin_discard()
+
+    # ---------- Снос прикупа ----------
+    def begin_discard(self):
+        self.phase = "discard"
+        d = self.declarer
+        if d == 0:
+            self.set_actions("Снесите 2 карты (клик по карте в руке):", [])
+            self.draw()
+        else:
+            # компьютер сносит случайные разрешённые
+            self.root.after(400, self.computer_discard)
+
+    def computer_discard(self):
+        d = self.declarer
+        hand = self.hands[d]
+        allowed = [c for c in hand if not self.forbidden_discard(c, self.contract)]
+        if len(allowed) < 2:
+            allowed = hand[:]
+        to_discard = random.sample(allowed, 2)
+        for c in to_discard:
+            hand.remove(c)
+
+        self.hands[0] = sort_hand(self.hands[0])
+        # снос компьютера не сообщаем
+        self.start_play()
+
+    def on_click(self, event):
+        if self.phase == "wait_clear":
+            self.clear_table()
+            return
+
+        if self.phase == "discard" and self.declarer == 0:
+            idx = self.card_at(event.x, event.y, self.hands[0], bottom=True)
+            if idx is not None:
+                card = self.hands[0][idx]
+                if self.forbidden_discard(card, self.contract):
+                    self.log_msg(f"Нельзя сносить {card_str(card)} по контракту")
+                    return
+                self.hands[0].pop(idx)
+                self.hands[0] = sort_hand(self.hands[0])
+                self.log_msg(f"Вы сносите: {card_str(card)}")
+                self.draw()
+                if len(self.hands[0]) == 10:
+                    self.start_play()
+        elif self.phase == "play" and self.turn == 0:
+            idx = self.card_at(event.x, event.y, self.hands[0], bottom=True)
+            if idx is None:
+                return
+            card = self.hands[0][idx]
+            if not self.is_legal(0, card):
+                self.log_msg("Нельзя: нужно ходить в масть (если она есть)")
+                return
+            self.play_card(0, idx)
+
+    # ---------- Розыгрыш ----------
+    def start_play(self):
+        self.phase = "play"
+        self.leader = self.chooser  # ходит первым игрок, выбравший контракт
+        self.turn = self.leader
+        self.table = []
+        self.trick_no = 0
+        self.selected_card = None
+        self.set_actions("", [])
+        self.draw()
+        self.step_play()
+
+    def step_play(self):
+        if self.trick_no == 10:
+            self.finish_deal()
+            return
+        if self.turn == 0:
+            self.set_actions("Ваш ход — клик по карте в руке", [])
+            self.draw()
+        else:
+            self.set_actions(f"Ходит {self.names[self.turn]}…", [])
+            self.root.after(350, self.computer_move)
+
+    def is_legal(self, player, card):
+        """Правило масти: если в столе есть карта масти хода — ходить в неё."""
+        if not self.table:
+            return True
+        suit = self.table[0][1][1]
+        if card[1] == suit:
+            return True
+        hand = self.hands[player]
+        return not any(c[1] == suit for c in hand)
+
+    def play_card(self, player, idx):
+        card = self.hands[player].pop(idx)
+        self.table.append((player, card))
+        self.draw()
+
+        if len(self.table) == 3:
+            # ждём клик пользователя, чтобы убрать карты со стола
+            self.phase = "wait_clear"
+            self.set_actions("Клик по столу — убрать карты", [])
+            self.draw()
+        else:
+            self.turn = (self.turn + 1) % 3
+            self.step_play()
+
+    def clear_table(self):
+        winner = self.trick_winner()
+        cards = [c for _, c in self.table]
+        self.tricks.append((winner, cards))
+        self.log_msg(f"Взятка {self.trick_no + 1}: берёт {self.names[winner]} "
+                     f"({', '.join(card_str(c) for c in cards)})")
+        self.trick_no += 1
+        self.table = []
+        self.turn = winner
+        self.leader = winner
+        self.phase = "play"
+        self.set_actions("", [])
+        self.draw()
+        self.step_play()
+
+    def trick_winner(self):
+        lead_suit = self.table[0][1][1]
+        best = None
+        best_key = None
+        for p, card in self.table:
+            r, s = card
+            is_trump = (self.trump is not None and s == self.trump)
+            # ключ: (козырь?, масть хода?, старшинство)
+            if is_trump:
+                key = (2, RANK_VALUE[r])
+            elif s == lead_suit:
+                key = (1, RANK_VALUE[r])
+            else:
+                key = (0, RANK_VALUE[r])
+            if best_key is None or key > best_key:
+                best_key = key
+                best = p
+        return best
+
+    def computer_move(self):
+        p = self.turn
+        hand = self.hands[p]
+        legal = [i for i, c in enumerate(hand) if self.is_legal(p, c)]
+        if not legal:
+            legal = list(range(len(hand)))
+
+        # эвристика: если можно — сбросить опасную карту
+        idx = self.choose_computer_card(p, legal)
+        self.play_card(p, idx)
+
+    def choose_computer_card(self, p, legal):
+        hand = self.hands[p]
+        contract = self.contract
+
+        # если ведём — предпочитаем старшую в масти
+        # если не ведём — сбрасываем опасные карты по контракту
+        def danger(card):
+            r, s = card
+            d = 0
+            if contract == "no_hearts":
+                d += 3 if (r, s) == ("K", "♥") else (1 if s == "♥" else 0)
+            elif contract == "no_jacks" and r == "J":
+                d += 2
+            elif contract == "no_queens" and r == "Q":
+                d += 4 if s == "♠" else 2
+            elif contract == "no_king" and (r, s) == ("K", "♥"):
+                d += 10
+            elif contract == "no_tricks":
+                d += RANK_VALUE[r] / 10.0
+            return d
+
+        # если в столе есть карта масти хода и у нас есть младшая — играем её
+        if self.table:
+            lead_suit = self.table[0][1][1]
+            in_suit = [i for i in legal if hand[i][1] == lead_suit]
+            if in_suit:
+                # берём старшую, если она не «опасная», иначе младшую
+                if contract.startswith("take"):
+                    return max(in_suit, key=lambda i: RANK_VALUE[hand[i][0]])
+                else:
+                    return min(in_suit, key=lambda i: RANK_VALUE[hand[i][0]])
+            # нет масти — сбрасываем самую опасную
+            return max(legal, key=lambda i: danger(hand[i]))
+        else:
+            # мы ведём: если контракт на взятки — старшую, иначе младшую
+            if contract.startswith("take"):
+                return max(legal, key=lambda i: RANK_VALUE[hand[i][0]])
+            else:
+                return min(legal, key=lambda i: RANK_VALUE[hand[i][0]])
+
+    # ---------- Подсчёт ----------
+    def finish_deal(self):
+        contract = self.contract
+        # число взяток каждого
+        trick_counts = [0, 0, 0]
+        for w, _ in self.tricks:
+            trick_counts[w] += 1
+
+        # карты, взятые каждым игроком
+        won_cards = [[], [], []]
+        for w, cards in self.tricks:
+            won_cards[w].extend(cards)
+
+        delta = [0, 0, 0]
+        if contract == "no_tricks":
+            for i in range(3):
+                delta[i] = -1 * trick_counts[i]
+        elif contract == "no_hearts":
+            for i in range(3):
+                for (r, s) in won_cards[i]:
+                    if s == "♥":
+                        delta[i] += -3 if r == "K" else -1
+        elif contract == "no_jacks":
+            last_jack_winner = None
+            for w, cards in self.tricks:
+                for (r, s) in cards:
+                    if r == "J":
+                        delta[w] -= 2
+                        last_jack_winner = w
+            if last_jack_winner is not None:
+                delta[last_jack_winner] -= 2
+        elif contract == "no_queens":
+            for i in range(3):
+                for (r, s) in won_cards[i]:
+                    if r == "Q":
+                        delta[i] += -4 if s == "♠" else -2
+        elif contract == "no_king":
+            for i in range(3):
+                for (r, s) in won_cards[i]:
+                    if (r, s) == ("K", "♥"):
+                        delta[i] -= 10
+        elif contract == "no_last2":
+            last_two = self.tricks[-2:]
+            for w, _ in last_two:
+                delta[w] -= 5
+        elif contract in TAKE_MULT:
+            mult = TAKE_MULT[contract]
+            for i in range(3):
+                delta[i] = trick_counts[i] * mult
+
+        for i in range(3):
+            self.scores[i] += delta[i]
+
+        self.played[self.chooser].add(contract)
+        self.total_deals += 1
+
+        self.log_msg(
+            "Итог сдачи: " + ", ".join(
+                f"{self.names[i]} {delta[i]:+d}" for i in range(3)
+            )
+        )
+        self.update_score()
+        self.draw()
+
+        if self.total_deals >= self.max_deals:
+            self.finish_game()
+            return
+
+        # сдающий переходит влево
+        self.dealer = (self.dealer + 1) % 3
+        self.root.after(600, self.new_deal)
+
+    def finish_game(self):
+        self.phase = "over"
+        winner = max(range(3), key=lambda i: self.scores[i])
+        msg = "Игра окончена!\n" + "\n".join(
+            f"{self.names[i]}: {self.scores[i]}" for i in range(3)
+        ) + f"\n\nПобедитель: {self.names[winner]}"
+        messagebox.showinfo("Кинг", msg)
+        self.set_actions("", [("Новая игра", self.restart)])
+
+    def restart(self):
+        self.scores = [0, 0, 0]
+        self.played = [set(), set(), set()]
+        self.dealer = random.randrange(3)
+        self.total_deals = 0
+        self.log.config(state="normal")
+        self.log.delete("1.0", "end")
+        self.log.config(state="disabled")
+        self.new_deal()
+
+    # ---------- Сохранение / загрузка ----------
+    def serialize_state(self):
+        def card_to_str(card):
+            return f"{card[0]}|{card[1]}"
+
+        return {
+            "scores": self.scores,
+            "played": [sorted(list(s)) for s in self.played],
+            "dealer": self.dealer,
+            "total_deals": self.total_deals,
+            "hands": [[card_to_str(c) for c in hand] for hand in self.hands],
+            "kitty": [card_to_str(c) for c in self.kitty],
+            "contract": self.contract,
+            "chooser": self.chooser,
+            "declarer": self.declarer,
+            "trump": self.trump,
+            "table": [[p, card_to_str(c)] for p, c in self.table],
+            "tricks": [[w, [card_to_str(c) for c in cards]] for w, cards in self.tricks],
+            "trick_no": self.trick_no,
+            "leader": self.leader,
+            "turn": self.turn,
+            "phase": self.phase,
+        }
+
+    def save_game(self, path="king_save.json"):
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(self.serialize_state(), f, ensure_ascii=False, indent=2)
+            self.log_msg(f"Игра сохранена в {path}")
+        except Exception as e:
+            messagebox.showerror("Ошибка сохранения", str(e))
+
+    def load_game(self, path="king_save.json"):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception as e:
+            messagebox.showerror("Ошибка загрузки", str(e))
+            return
+
+        def str_to_card(s):
+            r, suit = s.split("|")
+            return (r, suit)
+
+        self.scores = data["scores"]
+        self.played = [set(x) for x in data["played"]]
+        self.dealer = data["dealer"]
+        self.total_deals = data["total_deals"]
+        self.hands = [[str_to_card(c) for c in hand] for hand in data["hands"]]
+        self.kitty = [str_to_card(c) for c in data["kitty"]]
+        self.contract = data["contract"]
+        self.chooser = data["chooser"]
+        self.declarer = data["declarer"]
+        self.trump = data["trump"]
+        self.table = [[p, str_to_card(c)] for p, c in data["table"]]
+        self.tricks = [[w, [str_to_card(c) for c in cards]] for w, cards in data["tricks"]]
+        self.trick_no = data["trick_no"]
+        self.leader = data["leader"]
+        self.turn = data["turn"]
+        self.phase = data["phase"]
+
+        # восстановить контекст
+        self.set_actions("", [])
+        self.update_score()
+        self.draw()
+        self.log_msg("Игра загружена")
+
+        # продолжить с нужной фазы
+        if self.phase == "choose":
+            self.begin_choose()
+        elif self.phase == "discard":
+            self.begin_discard()
+        elif self.phase == "play":
+            self.step_play()
+        elif self.phase == "wait_clear":
+            self.set_actions("Клик по столу — убрать карты", [])
+    # ---------- Отрисовка ----------
+    # ---------- Отрисовка ----------
+    def draw(self):
+        self.canvas.delete("all")
+        w = max(self.canvas.winfo_width(), 800)
+        h = max(self.canvas.winfo_height(), 520)
+        cw, ch = 70, 100
+
+        # --- Контракт и козырь ---
+        if self.contract:
+            cname = CONTRACT_NAME.get(self.contract, self.contract)
+            trump_str = f"   |   Козырь: {self.trump}" if self.trump else ""
+            self.canvas.create_text(
+                10, 10,
+                text=f"Контракт: {cname}{trump_str}",
+                fill="#ffe082",
+                font=("TkDefaultFont", 11, "bold"),
+                anchor = "nw"
+            )
+        else:
+            self.canvas.create_text(
+                10, 10,
+                text="Контракт ещё не выбран",
+                fill="#cccccc",
+                font=("TkDefaultFont", 10),
+                anchor = "nw"
+            )
+
+        # зоны
+        self.canvas.create_text(w // 2, 20, text=self.names[1], fill="white",
+                                font=("TkDefaultFont", 11, "bold"))
+        self.canvas.create_text(20, h // 2, text=self.names[2], fill="white",
+                                font=("TkDefaultFont", 11, "bold"), angle=90)
+        self.canvas.create_text(w // 2, h - 20, text=self.names[0], fill="white",
+                                font=("TkDefaultFont", 11, "bold"))
+
+        # карты на столе
+        if self.table:
+            for i, (p, card) in enumerate(self.table):
+                if p == 0:
+                    x, y = w // 2 - cw // 2, h // 2 + 20
+                elif p == 1:
+                    x, y = w // 2 - cw // 2, h // 2 - ch - 20
+                else:
+                    x, y = 100, h // 2 - ch // 2
+                self.draw_card(x, y, card, cw, ch)
+
+        # руки компьютеров — закрытые, крупные рубашки
+        for p in (1, 2):
+            count = len(self.hands[p])
+            if p == 1:
+                # Нанди — сверху, горизонтальный веер
+                step = 26
+                x0 = w // 2 - (count - 1) * step // 2 - cw // 2
+                y0 = 30
+                for k in range(count):
+                    self.draw_back(x0 + k * step, y0, cw, ch)
+            else:
+                # Нарада — слева, вертикальный веер
+                step = 18
+                x0 = 40
+                y0 = h // 2 - (count - 1) * step // 2 - ch // 2
+                for k in range(count):
+                    self.draw_back(x0, y0 + k * step, cw, ch)
+
+        # рука игрока — открытая
+        hand = self.hands[0]
+        n = len(hand)
+        if n:
+            total_w = n * (cw + 4)
+            x0 = (w - total_w) // 2
+            y0 = h - ch - 30
+            for k, card in enumerate(hand):
+                cx = x0 + k * (cw + 4)
+                hover = (getattr(self, "hover_index", None) == k)
+                self.draw_card(cx, y0, card, cw, ch, hover=hover)
+
+    def card_image(self, card, w, h):
+        key = (card, w, h)
+        if key in self._card_images:
+            return self._card_images[key]
+        rank, suit = card
+        fname = f"{rank}{SUIT_FILE[suit]}.png"
+        path = os.path.join("cards", fname)
+        if not os.path.exists(path):
+            return None
+        img = Image.open(path).convert("RGBA").resize((w, h), Image.LANCZOS)
+        photo = ImageTk.PhotoImage(img)
+        self._card_images[key] = photo
+        return photo
+
+    def draw_card(self, x, y, card, w, h, hover=False):
+        img = self.card_image(card, w, h)
+        if img is not None:
+            self.canvas.create_image(x, y, image=img, anchor="nw")
+            if hover:
+                self.canvas.create_rectangle(x, y, x + w, y + h,
+                                             outline="#e67e22", width=3)
+            return
+        # fallback — как раньше (текст)
+        rank, suit = card
+        color = "red" if suit in RED else "black"
+        outline = "#e67e22" if hover else "#333333"
+        width = 3 if hover else 2
+        self.canvas.create_rectangle(x, y, x + w, y + h,
+                                     fill="white", outline=outline, width=width)
+        sym = SYMBOLS.get(rank, rank)
+        self.canvas.create_text(x + 12, y + 12, text=f"{sym}\n{suit}",
+                                fill=color, font=("TkDefaultFont", 10, "bold"),
+                                anchor="n")
+        self.canvas.create_text(x + w // 2, y + h // 2, text=suit,
+                                fill=color, font=("TkDefaultFont", 30, "bold"))
+        if rank in ("J", "Q", "K", "A"):
+            self.canvas.create_text(x + w - 12, y + h - 12, text=suit,
+                                    fill=color, font=("TkDefaultFont", 10, "bold"),
+                                    anchor="s", angle=180)
+
+    def draw_back(self, x, y, w, h):
+        if self._back_image is None:
+            path = os.path.join("cards", "back.png")
+            if os.path.exists(path):
+                img = Image.open(path).convert("RGBA").resize((w, h), Image.LANCZOS)
+                self._back_image = ImageTk.PhotoImage(img)
+        if self._back_image is not None:
+            self.canvas.create_image(x, y, image=self._back_image, anchor="nw")
+            return
+        # fallback — как раньше
+        self.canvas.create_rectangle(x, y, x + w, y + h,
+                                     fill="#2c3e50", outline="#1a252f", width=1)
+        step = max(6, min(w, h) // 4)
+        for i in range(1, 3):
+            for j in range(1, 4):
+                cx = x + w * i // 3
+                cy = y + h * j // 4
+                r = max(2, step // 4)
+                self.canvas.create_polygon(
+                    cx, cy - r, cx + r, cy, cx, cy + r, cx - r, cy,
+                    fill="#3d566e", outline="#1a252f"
+                )
+
+    # ---------- Подсветка под курсором ----------
+    def on_motion(self, event):
+        if self.phase != "play" and not (self.phase == "discard" and self.declarer == 0):
+            return
+        idx = self.card_at(event.x, event.y, self.hands[0], bottom=True)
+        if idx != getattr(self, "hover_index", None):
+            self.hover_index = idx
+            self.draw()
+
+    def card_at(self, x, y, hand, bottom=False):
+        """Индекс карты в руке под курсором (для руки игрока внизу)."""
+        if not hand:
+            return None
+        w = max(self.canvas.winfo_width(), 800)
+        h = max(self.canvas.winfo_height(), 520)
+        cw, ch = 70, 100
+        n = len(hand)
+        total_w = n * (cw + 4)
+        x0 = (w - total_w) // 2
+        y0 = h - ch - 30
+        for k in range(n):
+            cx = x0 + k * (cw + 4)
+            if cx <= x <= cx + cw and y0 <= y <= y0 + ch:
+                return k
+        return None
+
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    root.geometry("900x680")
+    app = KingApp(root)
+    root.bind("<Configure>", lambda e: app.draw() if e.widget is root else None)
+    root.mainloop()
