@@ -56,7 +56,7 @@ class KingApp:
         self.root = root
         self.root.title("Кинг — модифицированный")
 
-        self.names = ["Вы", "Нанди", "Нарада"]
+        self.names = ["Вы", "Нарада", "Нанди"]
         self.scores = [0, 0, 0]
         self.played = [set(), set(), set()]  # сыгранные контракты каждым
         self.dealer = random.randrange(3)
@@ -624,9 +624,9 @@ class KingApp:
             )
 
         # зоны
-        self.canvas.create_text(w // 2, 20, text=self.names[1], fill="white",
+        self.canvas.create_text(w // 2, 20, text=self.names[2], fill="white",
                                 font=("TkDefaultFont", 11, "bold"))
-        self.canvas.create_text(20, h // 2, text=self.names[2], fill="white",
+        self.canvas.create_text(20, h // 2, text=self.names[1], fill="white",
                                 font=("TkDefaultFont", 11, "bold"), angle=90)
         self.canvas.create_text(w // 2, h - 20, text=self.names[0], fill="white",
                                 font=("TkDefaultFont", 11, "bold"))
@@ -635,30 +635,31 @@ class KingApp:
         if self.table:
             for i, (p, card) in enumerate(self.table):
                 if p == 0:
-                    x, y = w // 2 - cw // 2, h // 2 + 20
+                    x, y = w // 2 - cw // 2, h // 2 + 20  # Вы — снизу
                 elif p == 1:
-                    x, y = w // 2 - cw // 2, h // 2 - ch - 20
+                    x, y = 100, h // 2 - ch // 2  # Нарада — слева
                 else:
-                    x, y = 100, h // 2 - ch // 2
+                    x, y = w // 2 - cw // 2, h // 2 - ch - 20  # Нанди — сверху
                 self.draw_card(x, y, card, cw, ch)
 
         # руки компьютеров — закрытые, крупные рубашки
         for p in (1, 2):
             count = len(self.hands[p])
             if p == 1:
-                # Нанди — сверху, горизонтальный веер
-                step = 26
-                x0 = w // 2 - (count - 1) * step // 2 - cw // 2
-                y0 = 30
-                for k in range(count):
-                    self.draw_back(x0 + k * step, y0, cw, ch)
-            else:
                 # Нарада — слева, вертикальный веер
                 step = 18
                 x0 = 40
                 y0 = h // 2 - (count - 1) * step // 2 - ch // 2
                 for k in range(count):
                     self.draw_back(x0, y0 + k * step, cw, ch)
+            else:
+                # Нанди — сверху, горизонтальный веер
+                step = 26
+                x0 = w // 2 - (count - 1) * step // 2 - cw // 2
+                y0 = 30
+                for k in range(count):
+                    self.draw_back(x0 + k * step, y0, cw, ch)
+
 
         # рука игрока — открытая
         hand = self.hands[0]
