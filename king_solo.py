@@ -70,7 +70,8 @@ class KingApp:
         self.names = ["Вы", "Нарада", "Нанди"]
         self.scores = [0, 0, 0]
         self.played = [set(), set(), set()]
-        self.dealer = random.randrange(3)
+        self.dealer = 0
+        self.chooser = 0
         self.total_deals = 0
         self.max_deals = 27
 
@@ -92,6 +93,7 @@ class KingApp:
         self.selected_card = None
         self.hover_index = None
         self.king_owner = None
+        self.first_chooser_setting = "Случайно"   # "Вы" / "Нарада" / "Нанди" / "Случайно"
 
         self._card_images = {}
         self._back_image = None
@@ -104,6 +106,16 @@ class KingApp:
         self.score_label = tk.Label(top, text="", font=("TkDefaultFont", 11))
         self.score_label.pack(side="right")
 
+        self.first_var = tk.StringVar(value=self.first_chooser_setting)
+        self.first_menu = tk.OptionMenu(
+            top, self.first_var,
+            "Вы", "Нарада", "Нанди", "Случайно",
+            command=self.on_first_change
+        )
+
+        self.first_menu.pack(side="right", padx=6)
+        tk.Label(top, text="Первый ход:", font=("TkDefaultFont", 10)).pack(side="right")
+
         self.variant_var = tk.StringVar(value="Альтернатива")
         self.variant_menu = tk.OptionMenu(top, self.variant_var,
                                           "Классика", "Альтернатива",
@@ -113,6 +125,7 @@ class KingApp:
 
         tk.Button(top, text="Сохранить", command=self.save_game).pack(side="right", padx=2)
         tk.Button(top, text="Загрузить", command=self.load_game).pack(side="right", padx=2)
+
 
         # --- Средняя панель ---
         mid = tk.Frame(root, padx=8, pady=4)
@@ -133,6 +146,7 @@ class KingApp:
         self.log = tk.Text(root, height=6, state="disabled", font=("TkDefaultFont", 9))
         self.log.pack(fill="x", padx=8, pady=(0, 8))
 
+        self.dealer = (self.pick_first_chooser() - 1) % 3
         self.new_deal()
 
     # ---------- Утилиты ----------
@@ -199,6 +213,26 @@ class KingApp:
         self.rules_variant = new_variant
         self.log_msg(f"Вариант правил: {'Альтернатива' if new_variant == 'alt' else 'Классика'}")
         self.restart()
+
+    def on_first_change(self, value):
+        if value == self.first_chooser_setting:
+            return
+        if not messagebox.askyesno(
+            "Смена первого хода",
+            "Смена первого хода начнёт новую игру. Текущая партия будет потеряна. "
+            "Продолжить?"
+        ):
+            self.first_var.set(self.first_chooser_setting)
+            return
+        self.first_chooser_setting = value
+        self.log_msg(f"Первый ход: {value}")
+        self.restart()
+
+    def pick_first_chooser(self):
+        mapping = {"Вы": 0, "Нарада": 1, "Нанди": 2}
+        if self.first_chooser_setting in mapping:
+            return mapping[self.first_chooser_setting]
+        return random.randrange(3)
 
     # ---------- Новая сдача ----------
     def new_deal(self):
@@ -644,7 +678,7 @@ class KingApp:
     def restart(self):
         self.scores = [0, 0, 0]
         self.played = [set(), set(), set()]
-        self.dealer = random.randrange(3)
+        self.dealer = (self.pick_first_chooser() - 1) % 3
         self.total_deals = 0
         self.log.config(state="normal")
         self.log.delete("1.0", "end")
