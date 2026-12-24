@@ -232,3 +232,6 @@ __marimo__/
 /.idea/modules.xml
 /.idea/inspectionProfiles/profiles_settings.xml
 /.idea/vcs.xml
+/intuition_animals.bk
+/intuition_base.py
+/intuition_buttons.py

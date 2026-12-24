@@ -13,19 +13,26 @@ ANIMAL_NAMES = {
     "🐷": "Свинья", "🦜": "Попугай", "🐍": "Змея", "🦘": "Кенгуру",
 }
 
-BG_ASPHALT = "#0b1026"
+BG_SKY = "#0b1026"
 CHIP = "#c8a97e"
 CHIP_LIGHT = "#e8d5b0"
 RING = "#8b6b3d"
 CHIP_DARK = "#a67c52"
 BACK = "#4a3520"
+DONE_BG = "#6b8a3d"
+DONE_RING = "#a8c95a"
+DONE_TEXT = "#ffffff"
 
 SIZE = 90
 GAP = 18
 COLS = 7
 ROWS = 2
-SIDE_W = 260
 LOG_HEIGHT = 120
+
+BTN_W = 146
+BTN_H = 52
+BTN_GAP = 6
+BTN_COLS = 5
 
 
 def attempt_plan(closed):
@@ -46,6 +53,7 @@ class IntuitionAnimalsApp:
         self.score = 0
         self.opened = [False] * 14
         self.board = []
+        self.panel_order = []
         self.selected_chip = None
         self.phase = "choose_chip"
 
@@ -90,30 +98,28 @@ class IntuitionAnimalsApp:
         self.action_label = tk.Label(mid, text="", fg="#333333")
         self.action_label.pack(anchor="w")
 
-        # лог — фиксированная высота, внизу
         log_frame = tk.Frame(self.root, height=LOG_HEIGHT)
         log_frame.pack(side="bottom", fill="x", padx=8, pady=(0, 8))
         log_frame.pack_propagate(False)
         self.log = tk.Text(log_frame, state="disabled", font=("TkDefaultFont", 9))
         self.log.pack(fill="both", expand=True)
 
-        main = tk.Frame(self.root)
+        main = tk.Frame(self.root, bg=BG_SKY)
         main.pack(fill="both", expand=True, padx=10, pady=10)
-
-        self.side_panel = tk.Frame(main, width=SIDE_W, bg=BG_ASPHALT)
-        self.side_panel.pack(side="left", fill="y", padx=(0, 10))
-        self.side_panel.pack_propagate(False)
-
-        self.side_canvas = tk.Canvas(self.side_panel, bg=BG_ASPHALT,
-                                     highlightthickness=0)
-        self.side_canvas.pack(fill="both", expand=True)
 
         w = COLS * (SIZE + GAP) + GAP
         h = ROWS * (SIZE + GAP) + GAP
-        self.canvas = tk.Canvas(main, width=w, height=max(h, 480),
-                                bg=BG_ASPHALT, highlightthickness=0)
-        self.canvas.pack(side="left", fill="both", expand=True)
+        self.canvas = tk.Canvas(main, width=w, height=h,
+                                bg=BG_SKY, highlightthickness=0)
+        self.canvas.pack(anchor="center")
         self.canvas.bind("<Button-1>", self.on_click)
+
+        panel_w = BTN_COLS * (BTN_W + BTN_GAP) + BTN_GAP
+        panel_h = 3 * (BTN_H + BTN_GAP) + BTN_GAP
+        self.panel_frame = tk.Frame(main, bg=BG_SKY,
+                                    width=panel_w, height=panel_h)
+        self.panel_frame.pack(anchor="center", pady=(6, 0))
+        self.panel_frame.pack_propagate(False)
 
     def log_msg(self, text):
         self.log.config(state="normal")
@@ -131,26 +137,13 @@ class IntuitionAnimalsApp:
                  f"3-я: {s['third']} | штраф: {s['penalty']} | промах: {s['miss']}"
         )
 
-    def draw_side_pattern(self):
-        self.side_canvas.delete("pattern")
-        random.seed(7)
-        for _ in range(90):
-            x = random.randint(0, SIDE_W)
-            y = random.randint(0, 700)
-            r = random.choice([1, 1, 2])
-            shade = random.choice(["#ffffff", "#cfe8ff", "#fff4c2"])
-            self.side_canvas.create_oval(x, y, x + r, y + r, fill=shade,
-                                         outline="", tags="pattern")
-        self.side_canvas.tag_lower("pattern")
-
-    def clear_side_panel(self):
-        self.side_canvas.delete("btn")
-        self.draw_side_pattern()
-
     # ---------- Игра ----------
     def new_game(self):
         self.board = ANIMALS[:]
         random.shuffle(self.board)
+        self.panel_order = ANIMALS[:]
+        random.shuffle(self.panel_order)
+
         self.score = 0
         self.opened = [False] * 14
         self.selected_chip = None
@@ -172,7 +165,7 @@ class IntuitionAnimalsApp:
         self.update_score()
         self.update_stats()
         self.action_label.config(text="Выберите закрытую фишку")
-        self.clear_side_panel()
+        self.rebuild_panel()
         self.draw()
 
     def closed_count(self):
@@ -188,10 +181,8 @@ class IntuitionAnimalsApp:
             return
         if self.phase == "attempt_0":
             if idx == self.selected_chip:
-                return  # клик по той же фишке — ничего не делаем
-            # сброс текущего выбора и выбор новой фишки
+                return
             self.selected_chip = idx
-            self.first_list_was_empty = True
             self.used_animals = set()
             self.current_list = []
             self._first_attempt_animal = None
@@ -235,45 +226,19 @@ class IntuitionAnimalsApp:
         self.phase = f"attempt_{self.attempt}"
         self.log_msg(f"Попытка {self.attempt + 1}/{self.max_attempts}: "
                      f"выберите {need} животных.")
-        self.show_attempt_buttons()
+        self.show_attempt_panel()
 
-    def show_attempt_buttons(self):
+    def show_attempt_panel(self):
         need = 1 if self.attempt == 0 else 3
-        self.side_canvas.delete("btn")
-        self.draw_side_pattern()
-
-        btn_w, btn_h = 72, 56
-        for i, a in enumerate(self.available):
-            selected = a in self.current_list
-            bg = "#1e5a99" if selected else "#e0e0e0"
-            fg = "#ffffff" if selected else "#000000"
-            btn = tk.Button(self.side_canvas, text=a,
-                            command=lambda animal=a: self.toggle_animal(animal),
-                            font=("TkDefaultFont", 18), padx=4, pady=2,
-                            bg=bg, fg=fg, activebackground=bg)
-            col = i % 3
-            row = i // 3
-            x = 8 + col * (btn_w + 4)
-            y = 8 + row * (btn_h + 4)
-            self.side_canvas.create_window(x, y, window=btn, anchor="nw",
-                                           width=btn_w, height=btn_h,
-                                           tags="btn")
-
-        btn_done = tk.Button(self.side_canvas, text="Готово ✅",
-                             command=self.confirm_attempt,
-                             font=("TkDefaultFont", 12), padx=6, pady=2)
-        row = len(self.available) // 3 + 1
-        y = 8 + row * (btn_h + 4) + 6
-        self.side_canvas.create_window(8, y, window=btn_done, anchor="nw",
-                                       width=btn_w * 2, height=btn_h - 10,
-                                       tags="btn")
-
         self.action_label.config(
             text=f"Попытка {self.attempt + 1}: выберите {need} животных "
                  f"(выбрано {len(self.current_list)})"
         )
+        self.rebuild_panel()
 
     def toggle_animal(self, animal):
+        if self.phase not in ("attempt_0", "attempt_1", "attempt_2"):
+            return
         if animal in self.current_list:
             self.current_list.remove(animal)
         else:
@@ -289,9 +254,11 @@ class IntuitionAnimalsApp:
         else:
             self.log_msg("Ничего не выбрано")
 
-        self.show_attempt_buttons()
+        self.show_attempt_panel()
 
     def confirm_attempt(self):
+        if self.phase not in ("attempt_0", "attempt_1", "attempt_2"):
+            return
         need = 1 if self.attempt == 0 else 3
         if len(self.current_list) != need:
             messagebox.showwarning("Выбор",
@@ -327,10 +294,7 @@ class IntuitionAnimalsApp:
             self.do_penalty_open()
         else:
             real_name = f"{ANIMAL_NAMES[real]} {real}"
-            messagebox.showinfo(
-                "Результат",
-                f"Не верно!\nВерно: {real_name}."
-            )
+            messagebox.showinfo("Результат", f"Не верно!\nВерно: {real_name}.")
             self.opened[self.selected_chip] = True
             self.stats["miss"] += 1
             self.log_msg(f"Фишка открыта: {real_name}. 0 очков.")
@@ -340,7 +304,6 @@ class IntuitionAnimalsApp:
         first_animal = self._first_attempt_animal
         real_animal = self.board[self.selected_chip]
 
-        # собираем имена для сообщения
         real_name = f"{ANIMAL_NAMES[real_animal]} {real_animal}"
         extra_name = (f"{ANIMAL_NAMES[first_animal]} {first_animal}"
                       if first_animal else "—")
@@ -350,7 +313,6 @@ class IntuitionAnimalsApp:
             f"Не верно!\nВерно: {real_name}.\nДоп. открыто: {extra_name}"
         )
 
-        # открываем штрафную фишку (животное из 1-й попытки)
         if first_animal:
             for i in range(14):
                 if self.board[i] == first_animal and not self.opened[i]:
@@ -359,7 +321,6 @@ class IntuitionAnimalsApp:
                                  f"{ANIMAL_NAMES[first_animal]} {first_animal}")
                     break
 
-        # открываем изначально выбранную фишку
         if self.selected_chip is not None and not self.opened[self.selected_chip]:
             self.opened[self.selected_chip] = True
             self.log_msg(f"Открыта выбранная фишка: {real_name}")
@@ -394,7 +355,7 @@ class IntuitionAnimalsApp:
         self.update_score()
         self.update_stats()
         self.action_label.config(text="Выберите закрытую фишку")
-        self.clear_side_panel()
+        self.rebuild_panel()
         self.draw()
         if not self.auto_open_last():
             self.check_finish()
@@ -405,7 +366,7 @@ class IntuitionAnimalsApp:
             self.stats["games"] += 1
             self.update_stats()
             self.action_label.config(text="Игра окончена")
-            self.clear_side_panel()
+            self.rebuild_panel()
             messagebox.showinfo("Игра окончена", f"Итоговый счёт: {self.score}")
 
     def reveal_all(self):
@@ -423,7 +384,7 @@ class IntuitionAnimalsApp:
         self.phase = "over"
         self.update_score()
         self.action_label.config(text="Показаны все фишки")
-        self.clear_side_panel()
+        self.rebuild_panel()
         self.log_msg("Показаны все фишки. Счёт обнулён.")
         self.draw()
 
@@ -441,11 +402,80 @@ class IntuitionAnimalsApp:
             "Число попыток и очки за попытку зависят от числа закрытых фишек."
         )
 
-    # ---------- Отрисовка ----------
+    # ---------- Панель выбора ----------
+    def rebuild_panel(self):
+        for w in self.panel_frame.winfo_children():
+            w.destroy()
+
+        if self.phase not in ("attempt_0", "attempt_1", "attempt_2"):
+            return
+
+        available = set(self.available)
+        selected = set(self.current_list)
+
+        for i, animal in enumerate(self.panel_order):
+            r, c_idx = divmod(i, BTN_COLS)
+            if animal in available:
+                state = "selected" if animal in selected else "available"
+                btn = self._make_animal_button(animal, state)
+                btn.bind("<Button-1>", lambda e, a=animal: self.toggle_animal(a))
+            else:
+                btn = self._make_animal_button(animal, "disabled")
+            btn.grid(row=r, column=c_idx, padx=BTN_GAP // 2, pady=BTN_GAP // 2)
+
+        done = self._make_done_button()
+        done.grid(row=2, column=4, padx=BTN_GAP // 2, pady=BTN_GAP // 2)
+
+    def _make_animal_button(self, animal, state):
+        c = tk.Canvas(self.panel_frame, width=BTN_W, height=BTN_H,
+                      bg=BG_SKY, highlightthickness=0)
+        if state == "disabled":
+            self._draw_rect_back(c, 0, 0, BTN_W, BTN_H)
+        else:
+            c.configure(cursor="hand2")
+            c.create_rectangle(3, 3, BTN_W - 3, BTN_H - 3,
+                               fill=CHIP, outline=RING, width=2)
+            c.create_arc(8, 4, BTN_W - 8, BTN_H - 12, start=110, extent=70,
+                         style="arc", outline=CHIP_LIGHT, width=2)
+            c.create_text(BTN_W // 2, BTN_H // 2,
+                          text=f"{animal} {ANIMAL_NAMES[animal]}",
+                          fill="#2a1f14",
+                          font=("TkDefaultFont", 9, "bold"))
+            if state == "selected":
+                c.create_oval(BTN_W - 26, 4, BTN_W - 4, 26,
+                              fill="#00e676", outline="#00695c", width=2)
+                c.create_text(BTN_W - 15, 15, text="✓",
+                              fill="white", font=("TkDefaultFont", 15, "bold"))
+        return c
+
+    def _make_done_button(self):
+        c = tk.Canvas(self.panel_frame, width=BTN_W, height=BTN_H,
+                      bg=BG_SKY, highlightthickness=0, cursor="hand2")
+        c.create_rectangle(3, 3, BTN_W - 3, BTN_H - 3,
+                           fill=DONE_BG, outline=DONE_RING, width=3)
+        c.create_text(BTN_W // 2, BTN_H // 2, text="✅ Готово",
+                      fill=DONE_TEXT, font=("TkDefaultFont", 16, "bold"))
+        c.bind("<Button-1>", lambda e: self.confirm_attempt())
+        return c
+
+    def _draw_rect_back(self, canvas, x, y, w, h):
+        canvas.create_rectangle(x + 3, y + 3, x + w - 3, y + h - 3,
+                                fill=BACK, outline="")
+        step = 8
+        for py in range(y + 6, y + h - 5, step):
+            for px in range(x + 6, x + w - 5, step):
+                s = 3
+                canvas.create_polygon(px, py - s, px + s, py,
+                                      px, py + s, px - s, py,
+                                      fill=CHIP_DARK, outline="")
+        canvas.create_rectangle(x + 3, y + 3, x + w - 3, y + h - 3,
+                                fill="", outline=RING, width=2)
+
+    # ---------- Отрисовка поля ----------
     def draw(self):
         self.canvas.delete("all")
         w = COLS * (SIZE + GAP) + GAP
-        h = max(ROWS * (SIZE + GAP) + GAP, 480)
+        h = ROWS * (SIZE + GAP) + GAP
 
         random.seed(42)
         for _ in range(180):
@@ -516,5 +546,5 @@ if __name__ == "__main__":
     root = tk.Tk()
     root.title("Intuition Animals")
     app = IntuitionAnimalsApp(root)
-    root.geometry("1200x640")
+    root.geometry("900x640")
     root.mainloop()
