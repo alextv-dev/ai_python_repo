@@ -1,0 +1,9 @@
+sweep_durak.py
+cards/
+  back.png
+  joker_red.png
+  joker_black.png
+  6S.png … AS.png
+  6H.png … AH.png
+  6D.png … AD.png
+  6C.png … AC.png
