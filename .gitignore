@@ -223,7 +223,7 @@ __marimo__/
 .streamlit/secrets.toml
 /.idea/.gitignore
 /board.py
-/cardgame.py
+/king_solo.py
 /crown_castle.py
 /.idea/deepseek_draft.iml
 /king_save.json
