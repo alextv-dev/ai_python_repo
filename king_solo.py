@@ -2,10 +2,9 @@ import tkinter as tk
 from tkinter import messagebox
 import random
 import json
-from PIL import Image, ImageTk
 import os
 
-SUIT_FILE = {"♠": "S", "♥": "H", "♦": "D", "♣": "C"}
+from PIL import Image, ImageTk
 
 SUITS = ["♠", "♥", "♦", "♣"]
 RED = {"♥", "♦"}
@@ -14,13 +13,8 @@ RANK_VALUE = {r: i for i, r in enumerate(RANKS)}
 
 SYMBOLS = {"J": "⚔", "Q": "👩", "K": "👑", "A": "1"}
 SUIT_ORDER = {"♠": 0, "♥": 1, "♦": 2, "♣": 3}
+SUIT_FILE = {"♠": "S", "♥": "H", "♦": "D", "♣": "C"}
 
-
-def sort_hand(hand):
-    """Сортировка: по масти (♠♥♦♣), внутри — по старшинству (7…А)."""
-    return sorted(hand, key=lambda c: (SUIT_ORDER[c[1]], RANK_VALUE[c[0]]))
-
-# Контракты: (код, название, тип)
 CONTRACTS = [
     ("no_tricks", "Не брать взяток"),
     ("no_hearts", "Не брать червей"),
@@ -32,8 +26,25 @@ CONTRACTS = [
     ("take2", "Брать взятки ×2"),
     ("take3", "Брать взятки ×3"),
 ]
-CONTRACT_NAME = {c[0]: c[1] for c in CONTRACTS}
 TAKE_MULT = {"take1": 1, "take2": 2, "take3": 3}
+
+CONTRACT_NAME_CLASSIC = {c[0]: c[1] for c in CONTRACTS}
+CONTRACT_NAME_ALT = dict(CONTRACT_NAME_CLASSIC)
+CONTRACT_NAME_ALT.update({
+    "take1": "Козырь",
+    "take2": "Козырь ×2",
+    "take3": "Козырь ×3",
+})
+
+
+def contract_name(code, variant):
+    if variant == "alt":
+        return CONTRACT_NAME_ALT.get(code, code)
+    return CONTRACT_NAME_CLASSIC.get(code, code)
+
+
+def sort_hand(hand):
+    return sorted(hand, key=lambda c: (SUIT_ORDER[c[1]], RANK_VALUE[c[0]]))
 
 
 def make_deck():
@@ -58,10 +69,12 @@ class KingApp:
 
         self.names = ["Вы", "Нарада", "Нанди"]
         self.scores = [0, 0, 0]
-        self.played = [set(), set(), set()]  # сыгранные контракты каждым
+        self.played = [set(), set(), set()]
         self.dealer = random.randrange(3)
         self.total_deals = 0
         self.max_deals = 27
+
+        self.rules_variant = "alt"
 
         self.hands = [[], [], []]
         self.kitty = []
@@ -69,15 +82,17 @@ class KingApp:
         self.trump = None
         self.chooser = None
         self.declarer = None
-        self.table = []          # карты текущей взятки: [(player, card), ...]
-        self.leader = None       # кто ходит первым в текущей взятке
+        self.table = []
+        self.leader = None
         self.turn = None
         self.trick_no = 0
-        self.tricks = []         # список взяток: (winner, [cards])
-        self.phase = "idle"      # idle / choose / discard / play / over
+        self.tricks = []
+        self.phase = "idle"
 
         self.selected_card = None
         self.hover_index = None
+        self.king_owner = None
+
         self._card_images = {}
         self._back_image = None
 
@@ -88,10 +103,18 @@ class KingApp:
         self.info.pack(side="left")
         self.score_label = tk.Label(top, text="", font=("TkDefaultFont", 11))
         self.score_label.pack(side="right")
+
+        self.variant_var = tk.StringVar(value="Альтернатива")
+        self.variant_menu = tk.OptionMenu(top, self.variant_var,
+                                          "Классика", "Альтернатива",
+                                          command=self.on_variant_change)
+        self.variant_menu.pack(side="right", padx=6)
+        tk.Label(top, text="Правила:", font=("TkDefaultFont", 10)).pack(side="right")
+
         tk.Button(top, text="Сохранить", command=self.save_game).pack(side="right", padx=2)
         tk.Button(top, text="Загрузить", command=self.load_game).pack(side="right", padx=2)
 
-        # --- Средняя панель (кнопки/выбор контракта) ---
+        # --- Средняя панель ---
         mid = tk.Frame(root, padx=8, pady=4)
         mid.pack(fill="x")
         self.action_label = tk.Label(mid, text="", fg="#333333")
@@ -128,7 +151,6 @@ class KingApp:
         self.action_label.config(text=label)
         for w in self.action_buttons.winfo_children():
             w.destroy()
-
         if len(buttons) > 6:
             half = (len(buttons) + 1) // 2
             row1, row2 = buttons[:half], buttons[half:]
@@ -150,7 +172,6 @@ class KingApp:
         )
 
     def forbidden_discard(self, card, contract):
-        """True, если карту нельзя сносить по контракту."""
         r, s = card
         if contract == "no_hearts":
             return s == "♥"
@@ -160,8 +181,24 @@ class KingApp:
             return r == "J"
         if contract == "no_king":
             return (r, s) == ("K", "♥")
-        # no_tricks, no_last2, take* — сносить можно любые
         return False
+
+    # ---------- Переключатель правил ----------
+    def on_variant_change(self, value):
+        new_variant = "alt" if value == "Альтернатива" else "classic"
+        if new_variant == self.rules_variant:
+            return
+        if not messagebox.askyesno(
+            "Смена правил",
+            "Смена варианта правил начнёт новую игру. Текущая партия будет потеряна. "
+            "Продолжить?"
+        ):
+            # вернуть отображение
+            self.variant_var.set("Альтернатива" if self.rules_variant == "alt" else "Классика")
+            return
+        self.rules_variant = new_variant
+        self.log_msg(f"Вариант правил: {'Альтернатива' if new_variant == 'alt' else 'Классика'}")
+        self.restart()
 
     # ---------- Новая сдача ----------
     def new_deal(self):
@@ -178,9 +215,11 @@ class KingApp:
         self.trick_no = 0
         self.selected_card = None
         self.contract = None
+        self.trump = None
+        self.king_owner = None
 
         self.chooser = (self.dealer + 1) % 3
-        self.declarer = self.chooser  # выбравший контракт забирает прикуп
+        self.declarer = self.chooser
 
         self.info.config(
             text=f"Сдача {self.total_deals + 1}/27   |   Сдаёт: {self.names[self.dealer]}   |   "
@@ -197,7 +236,8 @@ class KingApp:
         avail = [c for c in CONTRACTS if c[0] not in self.played[chooser]]
 
         if chooser == 0:
-            btns = [(c[1], lambda code=c[0]: self.choose_contract(code)) for c in avail]
+            btns = [(contract_name(c[0], self.rules_variant),
+                     lambda code=c[0]: self.choose_contract(code)) for c in avail]
             self.set_actions("Выберите контракт:", btns)
         else:
             code = random.choice(avail)[0]
@@ -206,7 +246,8 @@ class KingApp:
 
     def choose_contract(self, code):
         self.contract = code
-        self.log_msg(f"Контракт: {CONTRACT_NAME[code]} (выбрал {self.names[self.chooser]})")
+        self.log_msg(f"Контракт: {contract_name(code, self.rules_variant)} "
+                     f"(выбрал {self.names[self.chooser]})")
         self.set_actions("", [])
 
         if code in TAKE_MULT:
@@ -222,7 +263,6 @@ class KingApp:
             btns = [(s, lambda suit=s: self.choose_trump(suit)) for s in SUITS]
             self.set_actions("Выберите козырь:", btns)
         else:
-            # компьютер: масть, которой у него больше всего
             hand = self.hands[chooser]
             counts = {s: sum(1 for c in hand if c[1] == s) for s in SUITS}
             suit = max(SUITS, key=lambda s: counts[s])
@@ -236,7 +276,6 @@ class KingApp:
         self.after_contract_chosen()
 
     def after_contract_chosen(self):
-        # прикуп забирает выбравший
         self.hands[self.declarer].extend(self.kitty)
         self.kitty = []
         self.hands[0] = sort_hand(self.hands[0])
@@ -251,7 +290,6 @@ class KingApp:
             self.set_actions("Снесите 2 карты (клик по карте в руке):", [])
             self.draw()
         else:
-            # компьютер сносит случайные разрешённые
             self.root.after(400, self.computer_discard)
 
     def computer_discard(self):
@@ -263,9 +301,7 @@ class KingApp:
         to_discard = random.sample(allowed, 2)
         for c in to_discard:
             hand.remove(c)
-
         self.hands[0] = sort_hand(self.hands[0])
-        # снос компьютера не сообщаем
         self.start_play()
 
     def on_click(self, event):
@@ -292,18 +328,26 @@ class KingApp:
                 return
             card = self.hands[0][idx]
             if not self.is_legal(0, card):
-                self.log_msg("Нельзя: нужно ходить в масть (если она есть)")
+                self.log_msg("Нельзя: ход не по правилам")
                 return
             self.play_card(0, idx)
 
     # ---------- Розыгрыш ----------
     def start_play(self):
         self.phase = "play"
-        self.leader = self.chooser  # ходит первым игрок, выбравший контракт
+        self.leader = self.chooser
         self.turn = self.leader
         self.table = []
         self.trick_no = 0
         self.selected_card = None
+
+        # запомнить владельца К♥ после сноса
+        self.king_owner = None
+        for i in range(3):
+            if ("K", "♥") in self.hands[i]:
+                self.king_owner = i
+                break
+
         self.set_actions("", [])
         self.draw()
         self.step_play()
@@ -320,14 +364,29 @@ class KingApp:
             self.root.after(350, self.computer_move)
 
     def is_legal(self, player, card):
-        """Правило масти: если в столе есть карта масти хода — ходить в неё."""
         if not self.table:
+            # игрок ведёт
+            if self.rules_variant == "alt" and self.contract in ("no_hearts", "no_king"):
+                if card[1] == "♥":
+                    hand = self.hands[player]
+                    if any(c[1] != "♥" for c in hand):
+                        return False
             return True
+
         suit = self.table[0][1][1]
         if card[1] == suit:
             return True
         hand = self.hands[player]
-        return not any(c[1] == suit for c in hand)
+
+        # если есть масть хода — обязаны ходить в неё
+        if any(c[1] == suit for c in hand):
+            return False
+
+        # нет масти хода
+        if self.rules_variant == "alt" and self.contract in TAKE_MULT:
+            if self.trump is not None and any(c[1] == self.trump for c in hand):
+                return card[1] == self.trump
+        return True
 
     def play_card(self, player, idx):
         card = self.hands[player].pop(idx)
@@ -335,7 +394,6 @@ class KingApp:
         self.draw()
 
         if len(self.table) == 3:
-            # ждём клик пользователя, чтобы убрать карты со стола
             self.phase = "wait_clear"
             self.set_actions("Клик по столу — убрать карты", [])
             self.draw()
@@ -356,7 +414,43 @@ class KingApp:
         self.phase = "play"
         self.set_actions("", [])
         self.draw()
+
+        if self.should_finish_early():
+            self.log_msg("Розыгрыш завершён досрочно")
+            self.finish_deal()
+            return
+
         self.step_play()
+
+    def should_finish_early(self):
+        """Проверка, что счёт в сдаче уже не изменится."""
+        contract = self.contract
+        all_cards = []
+        for _, cards in self.tricks:
+            all_cards.extend(cards)
+
+        if contract == "no_hearts":
+            return all(c[1] == "♥" for c in all_cards if c[1] == "♥") and \
+                   sum(1 for c in all_cards if c[1] == "♥") == 8
+        if contract == "no_jacks":
+            return sum(1 for c in all_cards if c[0] == "J") == 4
+        if contract == "no_queens":
+            return sum(1 for c in all_cards if c[0] == "Q") == 4
+        if contract == "no_king":
+            # К♥ сыгран, и либо он в последней взятке, либо следующая уже сыграна
+            king_idx = None
+            for i, (_, cards) in enumerate(self.tricks):
+                if ("K", "♥") in cards:
+                    king_idx = i
+                    break
+            if king_idx is None:
+                return False
+            if king_idx == len(self.tricks) - 1:
+                # К♥ в последней сыгранной взятке — но это ещё не значит, что она последняя из 10
+                return self.trick_no == 10
+            # К♥ не в последней — следующая уже есть
+            return True
+        return False
 
     def trick_winner(self):
         lead_suit = self.table[0][1][1]
@@ -365,7 +459,6 @@ class KingApp:
         for p, card in self.table:
             r, s = card
             is_trump = (self.trump is not None and s == self.trump)
-            # ключ: (козырь?, масть хода?, старшинство)
             if is_trump:
                 key = (2, RANK_VALUE[r])
             elif s == lead_suit:
@@ -383,8 +476,6 @@ class KingApp:
         legal = [i for i, c in enumerate(hand) if self.is_legal(p, c)]
         if not legal:
             legal = list(range(len(hand)))
-
-        # эвристика: если можно — сбросить опасную карту
         idx = self.choose_computer_card(p, legal)
         self.play_card(p, idx)
 
@@ -392,8 +483,6 @@ class KingApp:
         hand = self.hands[p]
         contract = self.contract
 
-        # если ведём — предпочитаем старшую в масти
-        # если не ведём — сбрасываем опасные карты по контракту
         def danger(card):
             r, s = card
             d = 0
@@ -409,20 +498,16 @@ class KingApp:
                 d += RANK_VALUE[r] / 10.0
             return d
 
-        # если в столе есть карта масти хода и у нас есть младшая — играем её
         if self.table:
             lead_suit = self.table[0][1][1]
             in_suit = [i for i in legal if hand[i][1] == lead_suit]
             if in_suit:
-                # берём старшую, если она не «опасная», иначе младшую
                 if contract.startswith("take"):
                     return max(in_suit, key=lambda i: RANK_VALUE[hand[i][0]])
                 else:
                     return min(in_suit, key=lambda i: RANK_VALUE[hand[i][0]])
-            # нет масти — сбрасываем самую опасную
             return max(legal, key=lambda i: danger(hand[i]))
         else:
-            # мы ведём: если контракт на взятки — старшую, иначе младшую
             if contract.startswith("take"):
                 return max(legal, key=lambda i: RANK_VALUE[hand[i][0]])
             else:
@@ -431,52 +516,102 @@ class KingApp:
     # ---------- Подсчёт ----------
     def finish_deal(self):
         contract = self.contract
-        # число взяток каждого
         trick_counts = [0, 0, 0]
         for w, _ in self.tricks:
             trick_counts[w] += 1
 
-        # карты, взятые каждым игроком
         won_cards = [[], [], []]
         for w, cards in self.tricks:
             won_cards[w].extend(cards)
 
         delta = [0, 0, 0]
-        if contract == "no_tricks":
-            for i in range(3):
-                delta[i] = -1 * trick_counts[i]
-        elif contract == "no_hearts":
-            for i in range(3):
-                for (r, s) in won_cards[i]:
-                    if s == "♥":
-                        delta[i] += -3 if r == "K" else -1
-        elif contract == "no_jacks":
-            last_jack_winner = None
-            for w, cards in self.tricks:
-                for (r, s) in cards:
-                    if r == "J":
-                        delta[w] -= 2
-                        last_jack_winner = w
-            if last_jack_winner is not None:
-                delta[last_jack_winner] -= 2
-        elif contract == "no_queens":
-            for i in range(3):
-                for (r, s) in won_cards[i]:
-                    if r == "Q":
-                        delta[i] += -4 if s == "♠" else -2
-        elif contract == "no_king":
-            for i in range(3):
-                for (r, s) in won_cards[i]:
-                    if (r, s) == ("K", "♥"):
-                        delta[i] -= 10
-        elif contract == "no_last2":
-            last_two = self.tricks[-2:]
-            for w, _ in last_two:
-                delta[w] -= 5
-        elif contract in TAKE_MULT:
-            mult = TAKE_MULT[contract]
-            for i in range(3):
-                delta[i] = trick_counts[i] * mult
+
+        if self.rules_variant == "classic":
+            if contract == "no_tricks":
+                for i in range(3):
+                    delta[i] = -1 * trick_counts[i]
+            elif contract == "no_hearts":
+                for i in range(3):
+                    for (r, s) in won_cards[i]:
+                        if s == "♥":
+                            delta[i] += -3 if r == "K" else -1
+            elif contract == "no_jacks":
+                last_jack_winner = None
+                for w, cards in self.tricks:
+                    for (r, s) in cards:
+                        if r == "J":
+                            delta[w] -= 2
+                            last_jack_winner = w
+                if last_jack_winner is not None:
+                    delta[last_jack_winner] -= 2
+            elif contract == "no_queens":
+                for i in range(3):
+                    for (r, s) in won_cards[i]:
+                        if r == "Q":
+                            delta[i] += -4 if s == "♠" else -2
+            elif contract == "no_king":
+                for i in range(3):
+                    for (r, s) in won_cards[i]:
+                        if (r, s) == ("K", "♥"):
+                            delta[i] -= 10
+            elif contract == "no_last2":
+                last_two = self.tricks[-2:]
+                for w, _ in last_two:
+                    delta[w] -= 5
+            elif contract in TAKE_MULT:
+                mult = TAKE_MULT[contract]
+                for i in range(3):
+                    delta[i] = trick_counts[i] * mult
+        else:
+            # Альтернатива
+            if contract == "no_tricks":
+                for i in range(3):
+                    delta[i] = -5 * trick_counts[i]
+            elif contract == "no_hearts":
+                for i in range(3):
+                    for (r, s) in won_cards[i]:
+                        if s == "♥":
+                            delta[i] += -15 if r == "K" else -5
+            elif contract == "no_jacks":
+                jack_no = 0
+                for w, cards in self.tricks:
+                    for (r, s) in cards:
+                        if r == "J":
+                            jack_no += 1
+                            delta[w] -= 5 * jack_no
+            elif contract == "no_queens":
+                for i in range(3):
+                    for (r, s) in won_cards[i]:
+                        if r == "Q":
+                            delta[i] += -20 if s == "♠" else -10
+            elif contract == "no_king":
+                king_idx = None
+                king_winner = None
+                for idx, (w, cards) in enumerate(self.tricks):
+                    if ("K", "♥") in cards:
+                        king_idx = idx
+                        king_winner = w
+                        break
+                if king_winner is not None:
+                    if king_winner == self.king_owner:
+                        delta[king_winner] -= 50
+                    else:
+                        if king_idx == len(self.tricks) - 1 and self.trick_no == 10:
+                            delta[king_winner] -= 50
+                        else:
+                            delta[king_winner] -= 40
+                            if king_idx + 1 < len(self.tricks):
+                                next_winner = self.tricks[king_idx + 1][0]
+                                delta[next_winner] -= 10
+            elif contract == "no_last2":
+                if len(self.tricks) >= 1:
+                    delta[self.tricks[-1][0]] -= 30
+                if len(self.tricks) >= 2:
+                    delta[self.tricks[-2][0]] -= 20
+            elif contract in TAKE_MULT:
+                mult = TAKE_MULT[contract]
+                for i in range(3):
+                    delta[i] = trick_counts[i] * 5 * mult
 
         for i in range(3):
             self.scores[i] += delta[i]
@@ -484,11 +619,9 @@ class KingApp:
         self.played[self.chooser].add(contract)
         self.total_deals += 1
 
-        self.log_msg(
-            "Итог сдачи: " + ", ".join(
-                f"{self.names[i]} {delta[i]:+d}" for i in range(3)
-            )
-        )
+        self.log_msg("Итог сдачи: " + ", ".join(
+            f"{self.names[i]} {delta[i]:+d}" for i in range(3)
+        ))
         self.update_score()
         self.draw()
 
@@ -496,7 +629,6 @@ class KingApp:
             self.finish_game()
             return
 
-        # сдающий переходит влево
         self.dealer = (self.dealer + 1) % 3
         self.root.after(600, self.new_deal)
 
@@ -525,6 +657,7 @@ class KingApp:
             return f"{card[0]}|{card[1]}"
 
         return {
+            "rules_variant": self.rules_variant,
             "scores": self.scores,
             "played": [sorted(list(s)) for s in self.played],
             "dealer": self.dealer,
@@ -541,6 +674,7 @@ class KingApp:
             "leader": self.leader,
             "turn": self.turn,
             "phase": self.phase,
+            "king_owner": self.king_owner,
         }
 
     def save_game(self, path="king_save.json"):
@@ -563,6 +697,8 @@ class KingApp:
             r, suit = s.split("|")
             return (r, suit)
 
+        self.rules_variant = data.get("rules_variant", "classic")
+        self.variant_var.set("Альтернатива" if self.rules_variant == "alt" else "Классика")
         self.scores = data["scores"]
         self.played = [set(x) for x in data["played"]]
         self.dealer = data["dealer"]
@@ -579,14 +715,13 @@ class KingApp:
         self.leader = data["leader"]
         self.turn = data["turn"]
         self.phase = data["phase"]
+        self.king_owner = data.get("king_owner")
 
-        # восстановить контекст
         self.set_actions("", [])
         self.update_score()
         self.draw()
         self.log_msg("Игра загружена")
 
-        # продолжить с нужной фазы
         if self.phase == "choose":
             self.begin_choose()
         elif self.phase == "discard":
@@ -595,7 +730,7 @@ class KingApp:
             self.step_play()
         elif self.phase == "wait_clear":
             self.set_actions("Клик по столу — убрать карты", [])
-    # ---------- Отрисовка ----------
+
     # ---------- Отрисовка ----------
     def draw(self):
         self.canvas.delete("all")
@@ -603,16 +738,15 @@ class KingApp:
         h = max(self.canvas.winfo_height(), 520)
         cw, ch = 70, 100
 
-        # --- Контракт и козырь ---
         if self.contract:
-            cname = CONTRACT_NAME.get(self.contract, self.contract)
+            cname = contract_name(self.contract, self.rules_variant)
             trump_str = f"   |   Козырь: {self.trump}" if self.trump else ""
             self.canvas.create_text(
                 10, 10,
                 text=f"Контракт: {cname}{trump_str}",
                 fill="#ffe082",
                 font=("TkDefaultFont", 11, "bold"),
-                anchor = "nw"
+                anchor="nw"
             )
         else:
             self.canvas.create_text(
@@ -620,10 +754,10 @@ class KingApp:
                 text="Контракт ещё не выбран",
                 fill="#cccccc",
                 font=("TkDefaultFont", 10),
-                anchor = "nw"
+                anchor="nw"
             )
 
-        # зоны
+        # 0 — Вы (снизу), 1 — Нарада (слева), 2 — Нанди (сверху)
         self.canvas.create_text(w // 2, 20, text=self.names[2], fill="white",
                                 font=("TkDefaultFont", 11, "bold"))
         self.canvas.create_text(20, h // 2, text=self.names[1], fill="white",
@@ -631,15 +765,14 @@ class KingApp:
         self.canvas.create_text(w // 2, h - 20, text=self.names[0], fill="white",
                                 font=("TkDefaultFont", 11, "bold"))
 
-        # карты на столе
         if self.table:
             for i, (p, card) in enumerate(self.table):
                 if p == 0:
-                    x, y = w // 2 - cw // 2, h // 2 + 20  # Вы — снизу
+                    x, y = w // 2 - cw // 2, h // 2 + 20
                 elif p == 1:
-                    x, y = 100, h // 2 - ch // 2  # Нарада — слева
+                    x, y = 100, h // 2 - ch // 2
                 else:
-                    x, y = w // 2 - cw // 2, h // 2 - ch - 20  # Нанди — сверху
+                    x, y = w // 2 - cw // 2, h // 2 - ch - 20
                 self.draw_card(x, y, card, cw, ch)
 
         # руки компьютеров — закрытые, крупные рубашки
@@ -660,8 +793,7 @@ class KingApp:
                 for k in range(count):
                     self.draw_back(x0 + k * step, y0, cw, ch)
 
-
-        # рука игрока — открытая
+        # рука игрока
         hand = self.hands[0]
         n = len(hand)
         if n:
@@ -695,7 +827,6 @@ class KingApp:
                 self.canvas.create_rectangle(x, y, x + w, y + h,
                                              outline="#e67e22", width=3)
             return
-        # fallback — как раньше (текст)
         rank, suit = card
         color = "red" if suit in RED else "black"
         outline = "#e67e22" if hover else "#333333"
@@ -722,7 +853,6 @@ class KingApp:
         if self._back_image is not None:
             self.canvas.create_image(x, y, image=self._back_image, anchor="nw")
             return
-        # fallback — как раньше
         self.canvas.create_rectangle(x, y, x + w, y + h,
                                      fill="#2c3e50", outline="#1a252f", width=1)
         step = max(6, min(w, h) // 4)
@@ -746,7 +876,6 @@ class KingApp:
             self.draw()
 
     def card_at(self, x, y, hand, bottom=False):
-        """Индекс карты в руке под курсором (для руки игрока внизу)."""
         if not hand:
             return None
         w = max(self.canvas.winfo_width(), 800)
